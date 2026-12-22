@@ -1,0 +1,8 @@
+{
+  "name": "course-forge",
+  "description": "Turn any course into an interactive Socratic workbook.",
+  "owner": { "name": "vmanju", "url": "https://github.com/vmanju" },
+  "plugins": [
+    { "name": "course-forge", "source": "./", "description": "Turn any course, book or set of notes into an interactive Socratic workbook, with a tutor that will not hand over the answers." }
+  ]
+}

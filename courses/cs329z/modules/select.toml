@@ -1,0 +1,299 @@
+title = "Choosing what to learn from"
+part = "Outer hindwings"
+from = "Lecture 12"
+minutes = 55
+promise = "Screen tasks the way a careful lab does, and learn when less is more and when it is not."
+
+[predict]
+setup = "SWE-bench turns real GitHub issues into coding tasks. In 2024, OpenAI hired 93 professional developers to check 1,699 of them by hand: is the task clear, and are its tests fair?"
+question = "What share of the tasks did they filter out?"
+kind = "number"
+unit = "%"
+answer = 68.3
+tolerance = 10
+reveal = '''
+**68.3%.** Reviewers flagged 38.3% for unclear problem statements and 61.1% for tests that could reject a correct answer. The survivors became the 500 tasks of SWE-bench Verified.
+
+GPT-4o scored 16% on the original and 33.2% on the verified set. The model had not improved. The ruler had.
+'''
+
+[[ladder]]
+ask = "A task says: 'Raise an error when the input is negative.' Its hidden test checks for the exact message `x must be >= 0`. Another task's test only checks that the function runs without crashing. Which test is worse for training, and why?"
+listen_for = ["The first is too strict and punishes correct work", "The second is too loose and rewards wrong work", "Both give a wrong signal, in opposite directions", "A test should accept every solution that satisfies the statement, and only those"]
+trap = "Saying that strict tests are safe because nothing wrong gets through."
+nudge = "For each test, imagine a sensible developer who has read only the task statement."
+idea = '''
+Both are **wrong signal**. The strict one teaches the model that good work fails. The loose one teaches it that bad work passes. A fair test checks what the statement promised and nothing else.
+
+The lecture names two more problems to look for. **No signal**: the student always passes the task, or never does, so practice changes nothing. **Redundant signal**: it is one more copy of something the student has already practised. You will build a screen for each.
+'''
+
+[[ladder]]
+ask = "You let your model try each task four times. Some tasks are never solved, some always, and some once, twice or three times. You can only afford to train on a tenth of the pool. Which tasks do you keep, and what goes wrong with that choice six weeks later?"
+listen_for = ["Keep those solved sometimes, one to three times out of four", "Never and always solved give no contrast to learn from", "As the model improves, kept tasks become always solved", "Refresh or re-screen the pool as training goes on"]
+trap = "Keeping the hardest tasks because hard practice sounds valuable."
+nudge = "Reinforcement learning compares attempts at the same task. What is there to compare if all four turned out the same?"
+idea = '''
+LEGO-RL kept exactly those, solved one to three times out of four. In its pool, 72.7% of tasks were never solved and 13.4% always were. Without the screen, training did not improve either of its measures.
+
+Difficulty belongs to the **pair** of task and model, not to the task. As the model improves, yesterday's useful tasks go stale, so screening is a loop.
+'''
+
+[[ladder]]
+ask = "One paper trains on 78 hand-made recordings and beats a model trained on 10,000. Another finds that quadrupling the data beats every clever way of choosing it. Both are honest. How can both be true?"
+listen_for = ["Look at the quality of the larger pool each one was compared with", "Look at how small or close to the authors the benchmark was", "Curation matters most when data is scarce or noisy", "At scale and with a decent pool, size and diversity win"]
+trap = "Picking a side, or saying 'quality over quantity' without a condition."
+nudge = "Ask of each result: compared with what, and measured on what?"
+idea = '''
+LIMI's 78 recordings scored 73.5% against 47.8% for the 10,000. But its benchmark had 10 tasks and shared authors with the method. Orchard held everything fixed except size and selection. Going from 512 to 2,048 recordings gained 8.2 points even for the weakest method, while the gap between methods at 512 was 5.5.
+
+So: **curate when you have little, scale when you can, and always remove what is wrong.** And read the fine print before you quote a headline.
+'''
+
+[lab]
+type = "explore"
+title = "The learnable band"
+brief = "A pool of tasks runs from trivial to brutal. Your model tries each one several times. The screen keeps a task only when the attempts disagree: at least one pass and at least one fail. Make the model stronger and watch the useful band move."
+debrief = "The useful tasks sit in a narrow band around what the model can almost do. The band moves as the model improves, so yesterday's screen keeps less and less. One attempt per task can never screen anything, because a single result cannot disagree with itself. The curve here is a simple model of difficulty. The LEGO-RL figures in the text are the real ones."
+compute = '''
+const x = [], solve = [], keep = []; let never = 0, always = 0, kept = 0, sig = 0;
+for (let i = 0; i <= 40; i++) { const d = i / 4, q = 1 / (1 + Math.exp((d - p.skill) * 1.6)), a = Math.pow(q, p.n), z = Math.pow(1 - q, p.n), mixed = Math.max(0, 1 - a - z), k = p.screen ? mixed : 1; x.push(d); solve.push(q); keep.push(k); never += p.n === 1 ? 1 - q : z; always += a; kept += k; sig += k * 4 * q * (1 - q); }
+const N = 41; never /= N; always /= N; const share = kept / N, signal = kept > 1e-6 ? sig / kept : 0, some = Math.max(0, 1 - never - always);
+const pc = v => Math.round(v * 100) + '%';
+return { never, always, share, signal, stats: [['tasks kept', pc(share)], ['useful signal per kept task', pc(signal)], ['attempts spent per task', p.n]], bars: [['Never solved', never, pc(never), 1], ['Solved sometimes', some, pc(some), 2], ['Always solved', always, pc(always), 0]], line: { xlab: 'Task difficulty', y: 'Chance', x, series: [['Model solves it', solve], ['Task is kept', keep]], max: 1, fmt: '%' } };
+'''
+[[lab.param]]
+id = "skill"
+label = "Model strength"
+min = 0
+max = 10
+step = 0.5
+value = 5
+[[lab.param]]
+id = "n"
+label = "Attempts per task"
+min = 1
+max = 8
+step = 1
+value = 4
+[[lab.param]]
+id = "screen"
+label = "Keep only tasks with mixed results"
+kind = "toggle"
+value = false
+[[lab.goal]]
+text = "Recreate a pool like LEGO-RL's, where at least 70% of the tasks are never solved."
+check = "r.never>=0.7 && p.n>=2"
+[[lab.goal]]
+text = "Use the screen to raise the signal per kept task above 60%."
+check = "p.screen && r.signal>0.6"
+[[lab.goal]]
+text = "Find the number of attempts that makes screening impossible."
+check = "p.screen && r.share<0.001"
+[[lab.goal]]
+text = "Let the model outgrow the pool: more than 80% always solved."
+check = "r.always>0.8"
+
+[[drill]]
+title = "The screen"
+provides = ["screen"]
+brief = '''
+Decide whether a task is worth training on. `run(who)` executes the task once in a fresh sandbox and returns `True` for a pass. `who` is `"start"` (the untouched code), `"reference"` (the known good fix) or `"model"`.
+
+Check in this order, and **stop at the first problem**, because model attempts are the expensive part:
+
+1. Two `start` runs. If either passes, the reason is `"passes without work"`.
+2. Four `reference` runs. If all fail, `"reference fails"`. If they disagree, `"flaky"`.
+3. `attempts` runs of `model`. None pass: `"too hard"`. All pass: `"too easy"`.
+
+Return `{"keep": True or False, "why": reason}`. The reason for a kept task is `"ok"`.
+'''
+starter = '''
+def screen(run, attempts=4):
+    raise NotImplementedError
+'''
+solution = '''
+def screen(run, attempts=4):
+    drop = lambda why: {"keep": False, "why": why}
+    if any([run("start") for _ in range(2)]):
+        return drop("passes without work")
+    good = [run("reference") for _ in range(4)]
+    if not any(good):
+        return drop("reference fails")
+    if not all(good):
+        return drop("flaky")
+    solved = sum(run("model") for _ in range(attempts))
+    if solved == 0:
+        return drop("too hard")
+    if solved == attempts:
+        return drop("too easy")
+    return {"keep": True, "why": "ok"}
+'''
+tests = '''
+class Task:
+    def __init__(self, start=(0, 0), reference=(1, 1, 1, 1), model=(1, 0, 0, 1)):
+        self.left = {"start": list(start), "reference": list(reference), "model": list(model)}
+        self.calls = []
+    def __call__(self, who):
+        self.calls.append(who)
+        left = self.left[who]
+        return bool(left.pop(0) if left else 0)
+
+def why(**k):
+    return screen(Task(**k))["why"]
+
+def test_keep():
+    """A sound task that the model sometimes solves is kept"""
+    assert screen(Task()) == {"keep": True, "why": "ok"}
+
+def test_no_work():
+    """A task that passes untouched is dropped, even if it happens once"""
+    assert why(start=(0, 1)) == "passes without work"
+    assert why(start=(1, 0)) == "passes without work"
+
+def test_reference():
+    """A reference that always fails and one that sometimes fails are told apart"""
+    assert why(reference=(0, 0, 0, 0)) == "reference fails"
+    assert why(reference=(1, 1, 1, 0)) == "flaky", "one failure in four is enough to call it flaky"
+    assert why(reference=(0, 1, 1, 1)) == "flaky"
+
+def test_difficulty():
+    """Too hard and too easy are dropped"""
+    assert why(model=(0, 0, 0, 0)) == "too hard"
+    assert why(model=(1, 1, 1, 1)) == "too easy"
+
+def test_edges():
+    """One or three passes out of four are both kept"""
+    assert why(model=(0, 0, 0, 1)) == "ok" and why(model=(1, 1, 1, 0)) == "ok"
+
+def test_cheap_first():
+    """No model attempts are spent on a broken task"""
+    for bad in (Task(start=(1, 1)), Task(reference=(1, 0, 1, 1))):
+        screen(bad)
+        assert "model" not in bad.calls, "you paid for model attempts on a task that was already broken"
+
+def test_budget():
+    """The number of attempts can be changed"""
+    t = Task(model=(0, 0, 0, 0, 0, 0, 0, 1))
+    assert screen(t, attempts=8)["keep"], "with 8 attempts the last one passes"
+    assert t.calls.count("model") == 8
+'''
+hints = ["Collect each group of runs in a list first. Then `any` and `all` answer the questions.", "Return as soon as a check fails. Everything after that line costs money that you do not need to spend.", "For the last step count the passes. Zero is too hard, and `attempts` is too easy."]
+after = "CodeMidas uses the same six sandbox runs before anything else, two on the starting code and four on the reference. A few cheap runs protect a very expensive training job."
+
+[[drill]]
+title = "Spread your bets"
+provides = ["pick"]
+brief = '''
+The third way data goes bad is **redundant signal**. If you take the best-looking tasks, you may end up with 200 bugs from one repository.
+
+Pick `n` tasks by taking turns: one from each source, then a second from each, and so on. Visit sources in the order in which they first appear. Within a source, take the tasks whose `solve_rate` is closest to 0.5 first, and break ties by their original order. When a source runs out, skip it.
+
+Return the chosen tasks in the order you picked them.
+'''
+starter = '''
+def pick(tasks, n):
+    """tasks: [{"id", "source", "solve_rate"}]"""
+    raise NotImplementedError
+'''
+solution = '''
+def pick(tasks, n):
+    piles = {}
+    for t in tasks:
+        piles.setdefault(t["source"], []).append(t)
+    for pile in piles.values():
+        pile.sort(key=lambda t: abs(t["solve_rate"] - 0.5))
+    chosen = []
+    while len(chosen) < n and any(piles.values()):
+        for pile in piles.values():
+            if pile and len(chosen) < n:
+                chosen.append(pile.pop(0))
+    return chosen
+'''
+tests = '''
+T = lambda i, s, r=0.5: {"id": i, "source": s, "solve_rate": r}
+ids = lambda ts: [t["id"] for t in ts]
+POOL = [T("a1", "alpha", .9), T("a2", "alpha", .5), T("a3", "alpha", .4), T("b1", "beta", .1), T("c1", "gamma", .75), T("c2", "gamma", .5)]
+
+def test_turns():
+    """The first round takes one task from each source"""
+    got = ids(pick(POOL, 3))
+    assert got == ["a2", "b1", "c2"], f"got {got}"
+
+def test_second_round():
+    """The next round continues with each source's next best"""
+    got = ids(pick(POOL, 5))
+    assert got == ["a2", "b1", "c2", "a3", "c1"], f"got {got}. beta has run out, so skip it"
+
+def test_too_many():
+    """Asking for more than there is returns everything"""
+    assert sorted(ids(pick(POOL, 99))) == sorted(ids(POOL))
+
+def test_ties():
+    """Ties keep their original order"""
+    pool = [T("x", "s", .25), T("y", "s", .75), T("z", "s", .5)]
+    assert ids(pick(pool, 3)) == ["z", "x", "y"], f"got {ids(pick(pool, 3))}"
+
+def test_untouched():
+    """The pool itself is not changed"""
+    before = list(POOL)
+    pick(POOL, 4)
+    assert POOL == before, "work on your own lists"
+
+def test_none():
+    """Nothing in, nothing out"""
+    assert pick([], 5) == [] and pick(POOL, 0) == []
+'''
+hints = ["Group the tasks into a dictionary of lists first. A Python dictionary remembers the order in which keys were added.", "Sort each group by `abs(solve_rate - 0.5)`. Python's sort keeps ties in their original order.", "Then loop over the groups again and again, taking the first task from each, until you have `n` or every group is empty."]
+after = "This is a plain version of a strong idea. Qwen's results in the lecture agree with it: filtering beats random picks at the same size, but a larger and more varied set wins overall."
+
+[oral]
+scene = "A vendor offers you 50,000 'verified agent training tasks' at a good price. Their sales page says that every task has automated tests and that a top model solves 12% of them."
+question = "You can inspect 200 tasks before you buy. What do you do with them, and what result would make you walk away?"
+rubric = ["Runs the untouched start and the reference solution several times each", "Measures the difficulty for the model they will train, not for a top model", "Reads tests against task statements for being too strict or too loose", "Checks for leaked answers or ways to cheat", "Checks how many distinct sources or near-duplicates there are", "States a threshold in advance that would end the deal"]
+
+[[quest]]
+title = "Judge ten tasks"
+time = "60 min"
+brief = "Open ten tasks from [SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified). For each, decide from the statement alone whether a good developer could pass the hidden tests. Then look at the tests."
+proof = "How many of the ten surprised you"
+[[quest]]
+title = "Read the fine print"
+time = "45 min"
+brief = "Find one paper or launch post that says a small dataset beat a large one. Write down what the large one was, how many test tasks there were, and who wrote them."
+proof = "Whether you still believe it, and why"
+
+[[card]]
+q = "What are the three ways training data goes bad?"
+a = "Wrong signal (a broken checker or a cheat), no signal (too easy or too hard) and redundant signal (more of the same)."
+[[card]]
+q = "Which tasks teach a model the most?"
+a = "The ones it solves sometimes. LEGO-RL kept tasks solved one to three times out of four."
+[[card]]
+q = "Why must screening be repeated?"
+a = "Difficulty depends on the model. As it improves, kept tasks become always solved and stop teaching."
+[[card]]
+q = "When does careful selection beat more data?"
+a = "When data is scarce or noisy. With a decent pool at scale, size and diversity win. Wrong examples should always go."
+[[card]]
+q = "What six runs check a task before any training?"
+a = "Two on the starting code, which must fail, and four on the reference solution, which must pass."
+
+[[source]]
+label = "Lecture 12 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture12.pdf"
+[[source]]
+label = "Lecture 12 video"
+url = "https://youtu.be/y2cwbmOy12U"
+[[source]]
+label = "Yang et al., SWE-smith"
+url = "https://arxiv.org/abs/2504.21798"
+[[source]]
+label = "OpenAI, Introducing SWE-bench Verified"
+url = "https://openai.com/index/introducing-swe-bench-verified/"
+[[source]]
+label = "Zhou et al., LIMA"
+url = "https://arxiv.org/abs/2305.11206"
+[[source]]
+label = "Shankar et al., Who Validates the Validators?"
+url = "https://arxiv.org/abs/2404.12272"

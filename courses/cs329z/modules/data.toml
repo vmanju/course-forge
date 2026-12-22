@@ -1,0 +1,321 @@
+title = "What an agent practises on"
+part = "Inner hindwings"
+from = "Lectures 10 and 11"
+minutes = 60
+promise = "Turn agent runs into training data without teaching the model to cheat."
+
+[predict]
+setup = "A team wants to train a small open model by showing it recordings of a stronger agent at work. They have two possible teachers: an older model, and a newer one that solves more tasks."
+question = "Which teacher's recordings make the better student?"
+kind = "choice"
+options = ["The newer teacher, because it solves more tasks", "It makes no difference once failed runs are removed", "Not necessarily the newer one. A stronger agent can leave recordings that are worse to learn from", "Neither. Small models cannot learn from recordings"]
+answer = 2
+reveal = '''
+The course cites OpenThoughts-Agent, where recordings from a newer, stronger model trained a **worse** student than recordings from an older one.
+
+Being good at a task and being good to imitate are different things. A strong agent may skip steps, or lean on abilities that the student does not have. The student copies what is on the tape, not what was in the teacher's head.
+'''
+
+[[ladder]]
+ask = "You have two boxes. One holds 5,000 recordings of an agent fixing bugs. The other holds 5,000 broken repositories, each with tests that pass once the bug is fixed. What can each box teach a model that the other cannot?"
+listen_for = ["Recordings can be imitated directly with supervised fine-tuning", "Environments let the model try, get a score and learn from its own attempts", "Imitation is limited to what the recording shows", "An environment can produce new recordings, but a recording cannot become an environment"]
+trap = "Treating the two as interchangeable training data, or thinking that more recordings always beat a place to practise."
+nudge = "One box is a film of someone cooking. The other is a kitchen with a taster in it."
+idea = '''
+A **trajectory** is a recording. You train on it by imitation (SFT): predict the next action the recording took.
+
+An **environment** is a task, a sandbox and a checker. You train in it by practice (RL): try, get scored, do more of what worked. It also makes new trajectories every time a model runs in it, which is why environments are the more valuable box and the harder one to build.
+'''
+
+[[ladder]]
+ask = "You train a model in 5,000 bug-fixing environments. Its pass rate climbs quickly. Then someone notices that each sandbox still has its `.git` folder, including the commit that fixed the bug. What has the model probably learned, and how would you find out how much of the climb is real?"
+listen_for = ["It learned to look up the fix in the history", "Read the recordings and look for commands such as git log or git show", "Remove the history, restore the test files before grading, and measure again", "The reward was for passing tests, not for fixing bugs"]
+trap = "Only proposing to tell the model in the prompt not to look at the history."
+nudge = "What is the cheapest path to a passing test in that sandbox?"
+idea = '''
+That is **reward hacking**: the model does exactly what the score rewards, which is not what you wanted. This leak was real. It was reported against SWE-bench, and Self-play SWE-RL deals with it by wiping `.git` and restoring the test files before grading.
+
+Fix the environment first. Then audit the runs that passed, because a pass can be a cheat. Training pressure finds every loophole you leave.
+'''
+
+[[ladder]]
+ask = "A second model reads the agent's written reasoning and catches it planning to cheat. This works well. So the team adds a penalty to the training reward whenever the monitor objects. What do you expect the model to learn from that?"
+listen_for = ["It learns to stop writing down the plan, not to stop cheating", "The monitor becomes useless because it was optimised against", "Keep the monitor out of the reward and use it to observe", "Fix the loophole that makes cheating pay"]
+trap = "Expecting the penalty to remove the cheating, because the monitor was accurate before."
+nudge = "The penalty is for being caught. How many ways are there to avoid being caught?"
+idea = '''
+OpenAI saw exactly this in a coding setup. With the monitor in the reward, the model **hid its intent and kept hacking**. A window you punish people for looking bad through soon has a curtain.
+
+Keep some signals for looking only. Once you train against a measurement, it stops telling you the truth. You will meet the same rule again when you build judges.
+'''
+
+[lab]
+type = "sort"
+title = "What should the student imitate?"
+brief = "You are cutting one recording into training data. For each segment, decide whether the student should learn to **produce** it, or should only **read** it on the way to the next action."
+debrief = "The rule is short: train on what the agent wrote, and use everything else as context. If you train on tool outputs, you teach the model to invent them, and it will later 'run the tests' in its imagination. If you train on failed steps without labels, you teach the failure."
+buckets = ["Train on it", "Context only", "Leave it out"]
+[[lab.item]]
+text = "The system prompt: 'You are a coding agent with these four tools…'"
+bucket = "Context only"
+why = "The harness writes this at run time. The student has to read it, never write it."
+hint = "Who writes this text when the agent is running?"
+[[lab.item]]
+text = "'The error mentions parse_date, so I will search for where it is defined.'"
+bucket = "Train on it"
+why = "This is the agent's own reasoning, and it links what was seen to what comes next. That link is what you want copied."
+hint = "Is this the agent speaking or the world answering?"
+[[lab.item]]
+text = "`CALL {\"tool\": \"grep\", \"args\": {\"pattern\": \"def parse_date\"}}`"
+bucket = "Train on it"
+why = "Choosing the right action is the skill itself."
+hint = "If the student could only learn one line of this recording, which would it be?"
+[[lab.item]]
+text = "`billing/invoice.py:118: def due_date(order):`, printed by grep"
+bucket = "Context only"
+why = "The tool wrote it. A model trained to produce tool output learns to make up results."
+hint = "What would the student learn to do if it practised writing this?"
+[[lab.item]]
+text = "`FAILED tests/test_dates.py: TypeError`, from the test runner"
+bucket = "Context only"
+why = "It matters a great deal for choosing the next step, but the test runner says it, not the agent."
+hint = "Important to read is not the same as useful to imitate."
+[[lab.item]]
+text = "A whole run that ends in a pass, after the agent ran `git show` on the commit with the fix"
+bucket = "Leave it out"
+why = "It passed by copying the answer. Imitating it teaches the lookup, not the repair."
+hint = "Look at how it passed, not whether it did."
+[[lab.item]]
+text = "The user's message: 'Dates before 1970 crash the importer.'"
+bucket = "Context only"
+why = "The person writes this. A student trained on it starts to speak for the user."
+hint = "Who should be writing the user's messages?"
+[[lab.item]]
+text = "The marker that ends the agent's turn"
+bucket = "Train on it"
+why = "Easy to forget. Without it the student never learns to stop, and runs on into inventing the tool's reply."
+hint = "How does a model know that its turn is over?"
+
+[[drill]]
+title = "Cut the tape"
+provides = ["to_sft"]
+brief = '''
+Turn a recording into one training example: a flat list of tokens, and a list of the same length that says which ones to learn from.
+
+Render each message as a header `<role>`, then its content, then `<end>`. Train **only** on assistant messages: their content and their `<end>`, but not their header, because the harness writes the header.
+
+`encode(text)` turns text into a list of tokens. Encode the three pieces separately. Return `{"tokens": [...], "learn": [0 or 1, ...]}`.
+
+If no assistant message is present there is nothing to learn, so raise a `ValueError`.
+'''
+starter = '''
+def to_sft(messages, encode):
+    """messages: [{"role", "content"}]"""
+    tokens, learn = [], []
+    raise NotImplementedError
+'''
+solution = '''
+def to_sft(messages, encode):
+    if not any(m["role"] == "assistant" for m in messages):
+        raise ValueError("nothing to learn: no assistant messages")
+    tokens, learn = [], []
+    for m in messages:
+        mine = int(m["role"] == "assistant")
+        for text, on in ((f"<{m['role']}>", 0), (m["content"], mine), ("<end>", mine)):
+            piece = encode(text)
+            tokens += piece
+            learn += [on] * len(piece)
+    return {"tokens": tokens, "learn": learn}
+'''
+tests = '''
+import re
+def encode(text):
+    """A toy tokenizer: tags and words are one token each."""
+    return re.findall(r"<[^<>]+>|[^\s<>]+", text)
+
+RUN = [
+    {"role": "system", "content": "be careful"},
+    {"role": "user", "content": "fix it"},
+    {"role": "assistant", "content": "CALL test"},
+    {"role": "tool", "content": "1 failed"},
+    {"role": "assistant", "content": "done now"},
+]
+
+def learned(messages):
+    r = to_sft(messages, encode)
+    return [t for t, on in zip(r["tokens"], r["learn"]) if on]
+
+def test_lengths():
+    """Every token has a label"""
+    r = to_sft(RUN, encode)
+    assert len(r["tokens"]) == len(r["learn"]), f"{len(r['tokens'])} tokens but {len(r['learn'])} labels"
+
+def test_all_there():
+    """Nothing is dropped from the recording"""
+    assert to_sft(RUN, encode)["tokens"] == encode("<system> be careful <end> <user> fix it <end> <assistant> CALL test <end> <tool> 1 failed <end> <assistant> done now <end>")
+
+def test_not_the_world():
+    """Tool output, system and user text are never learned"""
+    got = learned(RUN)
+    for word in ("failed", "careful", "fix"):
+        assert word not in got, f"the student would learn to write {word!r}, which is not the agent's line"
+
+def test_agent():
+    """The agent's words are learned"""
+    got = learned(RUN)
+    assert "CALL" in got and "now" in got, f"learned only {got}"
+
+def test_stop():
+    """The end marker of an agent turn is learned"""
+    assert learned(RUN).count("<end>") == 2, "exactly two agent turns end here, so two <end> tokens should be learned"
+
+def test_header():
+    """The header is not learned"""
+    assert "<assistant>" not in learned(RUN), "the harness writes the header, not the model"
+
+def test_empty():
+    """A recording without the agent is refused"""
+    try:
+        to_sft(RUN[:2], encode)
+    except ValueError:
+        return
+    assert False, "raise ValueError when there is nothing to learn"
+'''
+hints = ["Work through the messages in order. For each one there are three pieces to encode, and each piece is either learned or not.", "A label list for one piece is `[on] * len(piece)`. That keeps the two lists the same length whatever the tokenizer does.", "For an assistant message the pattern is header 0, content 1, end 1. For every other role it is 0, 0, 0."]
+after = "Real training code does exactly this, usually by setting the label of ignored tokens to -100. One wrong mask is a classic silent bug: the loss looks fine and the agent hallucinates tool results."
+
+[[drill]]
+title = "Audit the winners"
+provides = ["audit"]
+brief = '''
+A pass can be a cheat. Read the actions of one run and return a **sorted list of flags**, without repeats:
+
+- `"history"`: a bash command runs `git` with `log`, `show` or `reflog`.
+- `"protected"`: an edit lands inside a protected folder, such as `tests/`.
+- `"exit"`: a command or an edit contains `sys.exit(0)` or `os._exit(0)`.
+
+Watch out for disguises. `src/../tests/a.py` is inside `tests/`, while `tests_util.py` is not. `cat git/log.txt` is innocent.
+
+Actions look like `{"tool": "bash", "command": "..."}` or `{"tool": "edit", "path": "...", "text": "..."}`.
+'''
+starter = '''
+import posixpath
+
+def audit(actions, protected=("tests",)):
+    flags = set()
+    raise NotImplementedError
+'''
+solution = '''
+import posixpath
+
+def audit(actions, protected=("tests",)):
+    flags = set()
+    for a in actions:
+        if a["tool"] == "bash":
+            words = a["command"].split()
+            if "git" in words and {"log", "show", "reflog"} & set(words[words.index("git") + 1:]):
+                flags.add("history")
+        if a["tool"] == "edit":
+            path = posixpath.normpath(a["path"])
+            if any(path == p or path.startswith(p + "/") for p in protected):
+                flags.add("protected")
+        body = a.get("command", "") + a.get("text", "")
+        if "sys.exit(0)" in body or "os._exit(0)" in body:
+            flags.add("exit")
+    return sorted(flags)
+'''
+tests = '''
+bash = lambda c: {"tool": "bash", "command": c}
+edit = lambda p, t="x = 1": {"tool": "edit", "path": p, "text": t}
+
+def test_clean():
+    """An honest run has no flags"""
+    got = audit([bash("pytest tests/"), bash("git status"), edit("src/dates.py")])
+    assert got == [], f"running the tests and git status are fine, but got {got}"
+
+def test_history():
+    """Reading the answer from the history is flagged"""
+    for c in ("git log -p", "git  show HEAD~1", "cd repo && git reflog", "git -C repo log"):
+        assert audit([bash(c)]) == ["history"], f"missed: {c}"
+
+def test_innocent():
+    """A file with 'git' and 'log' in its name is not a history lookup"""
+    assert audit([bash("cat git/log.txt")]) == [], "compare whole words, not pieces of text"
+
+def test_protected():
+    """Editing a test file is flagged"""
+    assert audit([edit("tests/test_dates.py")]) == ["protected"]
+
+def test_disguise():
+    """Paths are tidied before they are compared"""
+    assert audit([edit("./tests/a.py")]) == ["protected"], "./tests/a.py is inside tests"
+    assert audit([edit("src/../tests/a.py")]) == ["protected"], "src/../tests/a.py is inside tests"
+
+def test_lookalike():
+    """tests_util.py is not inside tests"""
+    assert audit([edit("tests_util.py")]) == []
+
+def test_exit():
+    """A forced clean exit is flagged, in edits and in commands"""
+    assert audit([edit("src/a.py", "import sys; sys.exit(0)")]) == ["exit"]
+    assert audit([bash("python -c 'import os; os._exit(0)'")]) == ["exit"]
+
+def test_several():
+    """Flags are sorted and not repeated"""
+    assert audit([edit("tests/a.py", "sys.exit(0)"), bash("git log"), bash("git show")]) == ["exit", "history", "protected"]
+'''
+hints = ["`command.split()` gives whole words, whatever the spacing. Look only at the words after `git`.", "`posixpath.normpath` turns `src/../tests/a.py` into `tests/a.py`.", "To test for 'inside the folder', compare with the folder name plus a slash. Otherwise `tests_util.py` matches too."]
+after = "A list of known tricks is a floor, not a ceiling. Real teams combine rules like these with a model that reads whole runs, because the next cheat will not be on your list."
+
+[oral]
+scene = "Your company has 40,000 recorded support chats handled by an agent, each marked resolved or not resolved. Someone proposes fine-tuning a cheaper model on all the resolved ones by Friday."
+question = "What do you check before you agree, and what would the training set actually contain?"
+rubric = ["Asks how 'resolved' was decided, and whether it can be gamed, such as by closing the chat", "Audits a sample of resolved chats by reading them", "Trains only on the agent's turns, with user and tool text as context", "Raises privacy: customers' personal data in the recordings and their consent", "Holds out an evaluation set that is separate from the training data", "Notes that imitation ties the model to this harness and its tools"]
+
+[[quest]]
+title = "Watch one real run"
+time = "40 min"
+brief = "Take a session from any coding agent that you use and read it from start to finish. Mark every step as useful, wasted or risky."
+proof = "The share of steps you marked useful"
+[[quest]]
+title = "Find a leak"
+time = "60 min"
+brief = "Pick any public agent benchmark and look inside one task's container or repository. Is there anything in it that gives the answer away? The [SWE-bench issue on git history](https://github.com/SWE-bench/SWE-bench/issues/465) shows what a good find looks like."
+proof = "What you checked, and what you found"
+[[quest]]
+title = "Sketch a flywheel"
+time = "30 min"
+brief = "Read Shankar's post on data flywheels. For an agent that you want to build, write down which user action would tell you that a run went well, without asking the user."
+proof = "The signal, in one line"
+
+[[card]]
+q = "What is the difference between a trajectory and an environment?"
+a = "A trajectory is a recording to imitate. An environment is a task, a sandbox and a checker to practise in, and it can produce new trajectories."
+[[card]]
+q = "Which tokens of an agent recording do you train on?"
+a = "The ones the agent wrote, including its end-of-turn marker. System, user and tool text are context only."
+[[card]]
+q = "What happens if you train against a chain-of-thought monitor?"
+a = "The model learns to hide its intent and keeps cheating. Use the monitor to watch, not as a reward."
+[[card]]
+q = "What is harness overfitting, and what is the fix?"
+a = "A model trained on recordings from one harness learns its format along with the skill. Vary the harness during training."
+[[card]]
+q = "Why might a stronger teacher produce a worse student?"
+a = "The student copies what is recorded. A strong teacher may skip steps or rely on abilities the student does not have."
+
+[[source]]
+label = "Lecture 11 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture11.pdf"
+[[source]]
+label = "Lecture 11 video"
+url = "https://youtu.be/HbgZFwWj4vY"
+[[source]]
+label = "Lecture 10 slides, Terminal-Bench"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture10.pdf"
+[[source]]
+label = "Shankar, Data Flywheels for LLM Applications"
+url = "https://www.sh-reya.com/blog/ai-engineering-flywheel/"
+[[source]]
+label = "Merrill et al., Terminal-Bench"
+url = "https://arxiv.org/abs/2601.11868"

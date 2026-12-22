@@ -1,0 +1,82 @@
+title = "When the majority goes in circles"
+part = "Lid"
+from = "Example, part 2"
+minutes = 40
+promise = "Explain why 'the will of the majority' may not exist."
+
+[predict]
+setup = "Three voters rank three options. The first says A, B, C. The second says B, C, A. The third says C, A, B. You compare the options two at a time."
+question = "Which option beats the other two?"
+kind = "choice"
+options = ["A", "B", "C", "None of them"]
+answer = 3
+reveal = '''
+**None.** A beats B by two to one. B beats C by two to one. And C beats A by two to one. Every voter is consistent, but the group goes in a circle.
+
+This is a **Condorcet cycle**, described in the 1780s.
+'''
+
+[[ladder]]
+ask = "You chair the meeting of those three voters. You hold two votes: first between two options, then the winner against the third. You happen to like A. In which order do you put the options, and why does nobody notice?"
+listen_for = ["Start with B against C", "B wins, and then meets A", "A beats B", "Each vote was fair, but the order decided the result"]
+trap = "Starting with A in the first round."
+nudge = "Which option does A beat? Make sure that one is waiting in the final."
+idea = '''
+This is **agenda control**. When there is a cycle, whoever sets the order picks the winner, and every single vote is honest.
+'''
+
+[[ladder]]
+ask = "Kenneth Arrow proved in 1951 that no ranked voting rule for three or more options can satisfy a short list of reasonable demands all at once. A friend concludes: 'So all voting is a sham.' What does the theorem actually rule out, and what does it leave open?"
+listen_for = ["It rules out meeting all the demands together in every case", "It does not say that all rules are equally bad", "You can choose which demand to give up", "Many real elections have no cycle"]
+trap = "Agreeing with the friend, or saying that the theorem does not matter in practice."
+nudge = "Is 'no perfect rule' the same as 'no better rule'?"
+idea = '''
+**Arrow's theorem** says that you must choose what to give up. That is a design decision, like any other. Say which failures you can live with before you see the ballots.
+'''
+
+[lab]
+type = "sort"
+title = "Which failure is it?"
+brief = "Name what went wrong in each story."
+debrief = "The same complaint, 'the vote was unfair', hides different problems, and each has a different fix."
+buckets = ["Split vote", "Agenda control", "Tactical voting"]
+[[lab.item]]
+text = "Two green parties run. The only party against green policy wins with 38%."
+bucket = "Split vote"
+why = "Similar options shared one group of voters."
+hint = "What would have happened with one green party?"
+[[lab.item]]
+text = "The chair says: 'Let us first settle whether we want the new plan at all, and then compare the rest.'"
+bucket = "Agenda control"
+why = "The order of the votes can choose the winner."
+hint = "Who decided what comes first?"
+[[lab.item]]
+text = "'I like the small party, but I voted for the big one, so that my vote counts.'"
+bucket = "Tactical voting"
+why = "The ballot hides the honest favourite, because the rule punishes it."
+hint = "Does this ballot say what the voter wants?"
+
+[oral]
+scene = "A citizens' group asks you for 'the fairest voting system'."
+question = "What do you tell them?"
+rubric = ["Says that no rule meets every reasonable demand", "Asks what matters most to them, and which failure is worst", "Gives a concrete recommendation with its weakness", "Avoids saying that all rules are equally good"]
+
+[[quest]]
+title = "Find a cycle at home"
+time = "15 min"
+brief = "Ask three people to rank the same three films. Try with different films until the majority goes in a circle."
+proof = "The three rankings"
+
+[[card]]
+q = "What is a Condorcet cycle?"
+a = "A beats B, B beats C and C beats A by majority, although every voter is consistent."
+[[card]]
+q = "What does Arrow's theorem say?"
+a = "With three or more options, no ranked rule can meet a certain short list of reasonable demands in every case."
+[[card]]
+q = "How can a chair pick the winner of honest votes?"
+a = "By choosing the order in which options meet, if there is a cycle."
+
+[[source]]
+label = "Stanford Encyclopedia of Philosophy, Arrow's Theorem"
+url = "https://plato.stanford.edu/entries/arrows-theorem/"

@@ -1,0 +1,9 @@
+{
+  "name": "course-forge",
+  "version": "0.1.0",
+  "description": "Turn any course, book or set of notes into an interactive Socratic workbook, with a tutor that will not hand over the answers.",
+  "author": { "name": "vmanju", "url": "https://github.com/vmanju" },
+  "repository": "https://github.com/vmanju/course-forge",
+  "license": "MIT",
+  "keywords": ["learning", "education", "tutor", "socratic", "courses"]
+}

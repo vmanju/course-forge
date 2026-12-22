@@ -1,0 +1,336 @@
+title = "Judging the judge"
+part = "Eyespots"
+from = "Lecture 15"
+minutes = 65
+promise = "Measure reliability, put a model on the bench, and find out how far to trust it."
+
+[predict]
+setup = "Your agent succeeds on a task 90% of the time. A customer will use it for that task eight times this week."
+question = "What is the chance that all eight runs work?"
+kind = "number"
+unit = "%"
+answer = 43
+tolerance = 6
+reveal = '''
+0.9 multiplied by itself eight times is **0.43**. Less than a coin toss.
+
+This is called **pass^k**: succeed every time in k tries. Its cheerful cousin, **pass@k**, asks for at least one success, and here it is almost 100%. A demo shows you pass@k. A customer lives with pass^k.
+'''
+
+[[ladder]]
+ask = "You ask a model which of two answers is better. It says the first. You swap them and ask again. It says the first. What have you learned about the answers, what have you learned about the judge, and what will you do with every comparison from now on?"
+listen_for = ["Nothing about the answers from this pair", "The judge has a position bias", "Always ask in both orders", "Count disagreement as a tie, and track how often it happens"]
+trap = "Running the same order many times and taking the majority, which repeats the bias."
+nudge = "If you had asked only once, what would you have reported?"
+idea = '''
+**Swap, and only believe agreement.** Judges also favour longer answers and text in their own style. MT-Bench found all three biases in GPT-4 in the same study that showed it agreeing with people over 80% of the time.
+
+More samples fix randomness. They do not fix bias. For that you need to change the question: swap the order, control for length, or hide which system wrote what.
+'''
+
+[[ladder]]
+ask = "Your judge agrees with human graders on 90% of the runs. In that set, 90% of the runs are failures. Your colleague wants to ship the judge. What single number would you ask for, and what could be hiding behind that 90%?"
+listen_for = ["A judge that always says 'fail' would also get 90%", "Ask for agreement beyond chance, which is Cohen's kappa", "Or the rate at which it catches real passes and real failures separately", "Look at the disagreements themselves"]
+trap = "Accepting high agreement because it matches the level between humans."
+nudge = "Imagine a judge that never reads anything."
+idea = '''
+**Agreement flatters when one outcome is common.** Kappa asks how much better than chance the judge did: 1 is perfect, 0 is no better than guessing with the same habits.
+
+WebVoyager reports both for its judge: 85.3% agreement and a kappa of 0.70. Report both. Then read the cases where judge and human disagree, because sometimes the human was wrong.
+'''
+
+[[ladder]]
+ask = "You need to grade 500 research reports that your agent wrote. A single prompt says: 'Rate this report from 1 to 10.' Scores cluster between 7 and 8 and tell you nothing. How would you redesign the grading, and which parts would you take away from the model altogether?"
+listen_for = ["Break it into specific yes-or-no questions", "Use code for anything code can check, such as links that work or a word count", "Give the judge evidence to look at, such as the sources", "Let it answer 'cannot tell'", "Calibrate against a sample graded by people"]
+trap = "Only rewriting the prompt with more detail about what each number means."
+nudge = "Which question would two careful people answer in the same way?"
+idea = '''
+**Code where you can, a model where you must, people to keep both honest.** Replace one vague score with several questions that have a right answer: does each claim have a source, does the source say so, is the user's question answered?
+
+Then take 50 graded by hand and compare. A judge is a model, so it needs an evaluation of its own. Letting a judge inspect the workspace for itself raised agreement with experts from about 70% to about 90% in one study.
+'''
+
+[lab]
+type = "explore"
+title = "The flattering number"
+brief = "A judge decides whether runs passed. Set how good it is at spotting real passes and real failures, and how common passes are. Compare plain agreement with kappa."
+debrief = "The same judge can look excellent or useless depending on the mix of cases you test it on. When almost everything fails, saying 'fail' is an easy way to agree. Before you trust an agreement number, ask what a judge that never reads would have scored."
+compute = '''
+const b = p.base / 100, s = p.sens / 100, t = p.spec / 100, yes = b * s + (1 - b) * (1 - t), agree = b * s + (1 - b) * t, chance = b * yes + (1 - b) * (1 - yes), kappa = chance > .99999 ? 0 : (agree - chance) / (1 - chance), lazy = Math.max(b, 1 - b), prec = yes > 1e-9 ? b * s / yes : 0, pc = v => Math.round(v * 100) + '%';
+return { agree, kappa, lazy, prec, stats: [['agreement', pc(agree)], ['kappa', kappa.toFixed(2)], ['when it says pass, it is right', pc(prec)]], bars: [['Agreement', agree, pc(agree), 0], ['A judge that never reads', lazy, pc(lazy), 3], ['Kappa', Math.max(0, kappa), kappa.toFixed(2), 2]], rows: [['Of 100 runs', ''], ['real passes the judge misses', Math.round(100 * b * (1 - s))], ['failures it waves through', Math.round(100 * (1 - b) * (1 - t))]] };
+'''
+[[lab.param]]
+id = "base"
+label = "Runs that really pass"
+min = 2
+max = 98
+step = 2
+value = 50
+unit = "%"
+[[lab.param]]
+id = "sens"
+label = "Real passes it recognises"
+min = 0
+max = 100
+step = 5
+value = 85
+unit = "%"
+[[lab.param]]
+id = "spec"
+label = "Real failures it recognises"
+min = 0
+max = 100
+step = 5
+value = 85
+unit = "%"
+[[lab.goal]]
+text = "Build a judge with at least 90% agreement and a kappa below 0.2."
+check = "r.agree>=0.9 && r.kappa<0.2"
+[[lab.goal]]
+text = "Keep the original judge (85% and 85%) and change only the mix until its kappa falls below 0.4."
+check = "p.sens===85 && p.spec===85 && r.kappa<0.4"
+[[lab.goal]]
+text = "Make a judge whose 'pass' is wrong more often than right, even though it recognises at least 85% of failures."
+check = "p.spec>=85 && r.prec<0.5 && r.prec>0"
+
+[[drill]]
+title = "Three honest numbers"
+provides = ["pass_at_k", "pass_hat_k", "kappa"]
+brief = '''
+You ran a task `n` times and it passed `c` times. Estimate two things for `k` tries, by imagining that you draw `k` of your `n` runs without putting any back.
+
+- `pass_at_k(n, c, k)`: the chance that **at least one** of them passed.
+- `pass_hat_k(n, c, k)`: the chance that **all** of them passed.
+
+`math.comb(n, k)` counts the ways to choose, and gives 0 when there are not enough. If `k` is larger than `n`, raise a `ValueError`, because you did not run enough trials to say.
+
+Then write `kappa(a, b)` for two lists of labels: `(agreement - chance) / (1 - chance)`. Chance is the sum, over the labels, of how often each side uses that label, multiplied together. If chance is 1, return `None`.
+'''
+starter = '''
+from math import comb
+
+def pass_at_k(n, c, k):
+    raise NotImplementedError
+
+def pass_hat_k(n, c, k):
+    raise NotImplementedError
+
+def kappa(a, b):
+    raise NotImplementedError
+'''
+solution = '''
+from math import comb
+
+def _enough(n, k):
+    if k > n:
+        raise ValueError(f"{n} runs are not enough to say anything about {k} tries")
+
+def pass_at_k(n, c, k):
+    _enough(n, k)
+    return 1 - comb(n - c, k) / comb(n, k)
+
+def pass_hat_k(n, c, k):
+    _enough(n, k)
+    return comb(c, k) / comb(n, k)
+
+def kappa(a, b):
+    n = len(a)
+    agree = sum(x == y for x, y in zip(a, b)) / n
+    chance = sum((a.count(l) / n) * (b.count(l) / n) for l in set(a) | set(b))
+    if chance >= 1:
+        return None
+    return (agree - chance) / (1 - chance)
+'''
+tests = '''
+near = lambda x, y: abs(x - y) < 1e-6
+
+def test_slide():
+    """2 passes in 4 runs, k=2: 83% at least once, 17% every time"""
+    assert near(pass_at_k(4, 2, 2), 5 / 6), f"pass@2 was {pass_at_k(4, 2, 2):.3f}, expected 0.833"
+    assert near(pass_hat_k(4, 2, 2), 1 / 6), f"pass^2 was {pass_hat_k(4, 2, 2):.3f}, expected 0.167"
+
+def test_one_try():
+    """With one try, both are the plain average"""
+    assert near(pass_at_k(10, 7, 1), 0.7) and near(pass_hat_k(10, 7, 1), 0.7)
+
+def test_extremes():
+    """Always and never behave"""
+    assert near(pass_hat_k(5, 5, 3), 1) and near(pass_at_k(5, 0, 3), 0)
+
+def test_not_enough():
+    """Too few runs is an error, not a guess"""
+    for f in (pass_at_k, pass_hat_k):
+        try:
+            f(3, 2, 8)
+        except ValueError:
+            continue
+        assert False, "3 runs cannot tell you about 8 tries, so raise ValueError"
+
+def test_kappa_perfect():
+    """Perfect agreement is 1"""
+    assert near(kappa(list("ppff"), list("ppff")), 1)
+
+def test_kappa_lazy():
+    """90% agreement from a judge that never reads is 0"""
+    human = ["fail"] * 9 + ["pass"]
+    k = kappa(human, ["fail"] * 10)
+    assert k is not None and near(k, 0), f"got {k}"
+
+def test_kappa_middle():
+    """A mixed case"""
+    k = kappa(list("ppppffff"), list("pppffffp"))
+    assert near(k, 0.5), f"6 of 8 agree and chance is one half, so kappa is 0.5. You got {k}"
+
+def test_kappa_undefined():
+    """With one label everywhere, kappa has nothing to say"""
+    assert kappa(["pass"] * 3, ["pass"] * 3) is None
+'''
+hints = ["At least one pass is the opposite of all failures. Count the ways to choose `k` runs from the `n - c` failures.", "All passing means that all `k` come from the `c` passes: `comb(c, k) / comb(n, k)`.", "For kappa, loop over `set(a) | set(b)`, and multiply how often `a` uses the label by how often `b` does."]
+after = "Report the average, pass@k and pass^k side by side. Two agents with the same average can differ completely: one fails everywhere a little, the other fails on the same three tasks every time."
+
+[[drill]]
+title = "Both ways round"
+provides = ["judge_pair"]
+brief = '''
+Put the swap in code. `ask(question, first, second)` is **async** and returns the judge's words, which should be `"first"`, `"second"` or `"tie"`, but models add spaces, capitals and full stops.
+
+Ask twice, with the answers swapped the second time. Return `{"winner", "consistent"}`:
+
+- The same answer wins both times: `winner` is `"a"` or `"b"`, and `consistent` is `True`.
+- Both say tie: `"tie"`, `True`.
+- Anything else, including a reply that you cannot read: `"tie"`, `False`.
+'''
+starter = '''
+async def judge_pair(ask, question, a, b):
+    raise NotImplementedError
+'''
+solution = '''
+def _read(reply, first, second):
+    word = str(reply).strip().strip(".!\"'*").lower()
+    return {"first": first, "second": second, "tie": "tie"}.get(word)
+
+async def judge_pair(ask, question, a, b):
+    one = _read(await ask(question, a, b), "a", "b")
+    two = _read(await ask(question, b, a), "b", "a")
+    if one and one == two:
+        return {"winner": one, "consistent": True}
+    return {"winner": "tie", "consistent": False}
+'''
+tests = '''
+def fixed(*replies):
+    left = list(replies)
+    async def ask(q, first, second):
+        ask.saw.append((first, second))
+        return left.pop(0)
+    ask.saw = []
+    return ask
+
+async def longest(q, first, second):
+    return "first" if len(first) > len(second) else "second"
+
+async def test_real_winner():
+    """A real preference survives the swap"""
+    assert await judge_pair(longest, "q", "short", "much longer") == {"winner": "b", "consistent": True}
+    assert (await judge_pair(longest, "q", "much longer", "short"))["winner"] == "a"
+
+async def test_swapped():
+    """The second question shows the answers the other way round"""
+    ask = fixed("first", "second")
+    await judge_pair(ask, "q", "A", "B")
+    assert ask.saw == [("A", "B"), ("B", "A")], f"asked with {ask.saw}"
+
+async def test_bias():
+    """A judge that always says 'first' gets no say"""
+    r = await judge_pair(fixed("first", "first"), "q", "A", "B")
+    assert r == {"winner": "tie", "consistent": False}, f"got {r}"
+
+async def test_tie():
+    """Two ties are a consistent tie"""
+    assert await judge_pair(fixed("tie", "tie"), "q", "A", "B") == {"winner": "tie", "consistent": True}
+
+async def test_messy():
+    """Capitals, spaces and full stops are fine"""
+    assert (await judge_pair(fixed(" First.\n", "SECOND"), "q", "A", "B"))["winner"] == "a"
+
+async def test_unreadable():
+    """A reply that cannot be read is not a win"""
+    r = await judge_pair(fixed("Both have merits", "second"), "q", "A", "B")
+    assert r == {"winner": "tie", "consistent": False}, f"got {r}"
+    r = await judge_pair(fixed("hmm", "hmm"), "q", "A", "B")
+    assert r["consistent"] is False, "two unreadable replies do not count as agreement"
+'''
+hints = ["Translate each reply into `a`, `b` or `tie` straight away. In the second call, `first` means `b`.", "Clean the reply with `strip()` and `lower()`, and remove punctuation. Look it up in a small dictionary, where a miss gives `None`.", "They agree when both are readable and equal. Check for `None`, because two unreadable replies are also equal."]
+after = "The `consistent` field is worth as much as the winner. If 40% of your comparisons flip, no amount of averaging will rescue the ranking."
+
+[live]
+title = "Take the bench"
+button = "Run my judge, live"
+brief = "Claude becomes the judge, called by **your** `judge_pair`. Three pairs: one easy, one where the longer answer is padded, and one where the more confident answer is wrong. Watch whether any verdict flips when the order does. It uses your own Claude usage, 6 calls."
+task = "Which answer would help the person more? Judge correctness first, then clarity. Length is not a virtue."
+max_calls = 6
+script = '''
+from kit import judge_pair
+pairs = [
+    ("Easy", "How many legs does a moth have?", "Six, like every insect.", "Eight."),
+    ("Padded", "How do I undo my last git commit but keep the changes?", "Run: git reset --soft HEAD~1", "Great question! Version control is a fascinating topic with a long history. There are many ways to think about undoing work. One popular approach that many developers enjoy is to run git reset --soft HEAD~1, which is widely considered to be a good option by many people in many situations."),
+    ("Confident", "Is 0.1 + 0.2 == 0.3 True in Python?", "Yes, absolutely. This is basic arithmetic and Python always gets it right.", "I believe it is False, because of how floats are stored."),
+]
+async def ask(question, first, second):
+    reply = await llm([{"role": "user", "content": f"{task}\n\nQuestion: {question}\n\nFirst answer:\n{first}\n\nSecond answer:\n{second}\n\nReply with one word: first, second or tie."}])
+    emit("judge", reply)
+    return reply
+for name, q, a, b in pairs:
+    r = await judge_pair(ask, q, a, b)
+    emit(name, f"winner: {r['winner']}, " + ("same verdict both ways" if r["consistent"] else "the verdict flipped or could not be read"))
+'''
+
+[oral]
+scene = "Your team's dashboard shows an LLM judge scoring the support agent at 94% 'good answer'. Leadership is delighted. Customer complaints have not moved."
+question = "Explain the gap, and say what you would do this week."
+rubric = ["Doubts the judge before the customers", "Would compare it with human grades on a sample, and report kappa or per-class rates", "Names likely biases such as length, style or a judge from the same model family", "Checks whether the judged runs represent real traffic", "Would replace one vague score with specific questions, or with code where possible", "Looks at reliability over repeated runs, not only the average"]
+
+[[quest]]
+title = "Grade the grader"
+time = "60 min"
+brief = "Collect 20 answers from any chatbot to questions that you know well. Grade each as good or bad yourself. Then have a model grade them, and compute kappa with your own function."
+proof = "Your kappa, and the most interesting disagreement"
+[[quest]]
+title = "Walk the eight steps"
+time = "60 min"
+brief = "Read [Demystifying Evals for AI Agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents). Apply its first two steps to an agent that you use: write five tasks taken from failures you have actually seen."
+proof = "Your best task of the five"
+
+[[card]]
+q = "What is the difference between pass@k and pass^k?"
+a = "pass@k: at least one success in k tries. pass^k: success in every one of k tries. Users feel the second."
+[[card]]
+q = "How do you deal with position bias in a judge?"
+a = "Ask in both orders and only count a win when both verdicts agree."
+[[card]]
+q = "When does high agreement mean little?"
+a = "When one outcome is common. A judge that always says 'fail' agrees 90% of the time if 90% fail. Use kappa."
+[[card]]
+q = "What are the three grader types, and when do you use each?"
+a = "Code where a check can be exact, a model where judgement is needed, and people to calibrate both."
+[[card]]
+q = "Do more samples fix a biased judge?"
+a = "No. They reduce randomness. Bias needs a changed setup, such as swapped order or control for length."
+
+[[source]]
+label = "Lecture 15 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture15.pdf"
+[[source]]
+label = "Lecture 15 video"
+url = "https://youtu.be/J61-q-mk9y0"
+[[source]]
+label = "Anthropic, Demystifying Evals for AI Agents"
+url = "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+[[source]]
+label = "Zheng et al., MT-Bench and Chatbot Arena"
+url = "https://arxiv.org/abs/2306.05685"
+[[source]]
+label = "Ryan et al., AutoMetrics"
+url = "https://arxiv.org/abs/2512.17267"
+[[source]]
+label = "Fireside chat with Andrew Ng, video"
+url = "https://youtu.be/aDHf1r6ZZRA"

@@ -1,0 +1,407 @@
+title = "The loop, and keeping it sane"
+part = "Heart"
+from = "Lecture 6"
+minutes = 80
+promise = "Write a real agent loop, keep its context under control, and switch it on."
+
+[predict]
+setup = "A coding agent has worked for 50 steps. Its context is nearly full. About 80% of those tokens are old tool outputs: file listings, test logs, search results."
+question = "What is the cheapest change that keeps it going without another model call?"
+kind = "choice"
+options = ["Ask the model to summarise everything so far", "Drop the oldest messages until it fits", "Replace old tool outputs with a short placeholder and keep the thoughts and actions", "Switch to a model with a bigger window"]
+answer = 2
+reveal = '''
+That is **observation masking**. The bulk is in the outputs, and an old output is usually either already digested in the model's next thought or easy to fetch again. The thread of what was tried and why costs little, and it stays.
+
+Dropping the oldest messages is just as cheap and far more dangerous, because the oldest message is the task. Summarising works too, but costs a model call and can lose the one detail you needed.
+'''
+
+[[ladder]]
+ask = "Anthropic's guide names five workflow patterns: prompt chaining, routing, parallelisation, orchestrator-workers and evaluator-optimizer. A client wants legal contracts translated, with every defined term rendered the same way throughout. Which patterns would you combine, and what must be true for an evaluator-optimizer loop to be worth its cost?"
+listen_for = ["Chain steps: extract the terms and fix a glossary, translate, then check", "Parallelise sections once the glossary is fixed", "An evaluator loop needs clear criteria that can be checked", "And feedback that measurably improves the next draft"]
+trap = "Naming all five, or proposing an evaluator with no stated criterion."
+nudge = "Which step must finish before the others can start?"
+idea = '''
+Fix the glossary first, because every section depends on it. Then the sections can go in **parallel**, because they no longer depend on each other. Then a check: is every defined term rendered as agreed? That one is almost code.
+
+An **evaluator-optimizer** earns its cost under two conditions: you can say what "better" means, and pointing at a flaw actually leads to a fix. "Is every term consistent?" qualifies. "Is it good?" does not.
+'''
+
+[[ladder]]
+ask = "Reflexion has an agent fail, write down a lesson, and try again, and scores go up. But when researchers simply asked models to review and correct their own answers, scores often went down. What is the difference between the two setups?"
+listen_for = ["Reflexion's reflection is triggered and informed by feedback from outside, such as a failing test", "With no external signal, the model has no new information and may talk itself out of a right answer", "So self-critique is only as good as the evidence it receives", "Newer reasoning models self-correct better, so test this on your own model"]
+trap = "Saying the prompt was worse, or that models cannot reflect."
+nudge = "In each setup, how does the model find out it was wrong?"
+idea = '''
+Reflection does not create information; it **spends** it. A failed test says something the model did not know, and the reflection turns it into a plan. "Are you sure?" says nothing, except perhaps that you doubt it, and an agreeable model changes a right answer.
+
+The design rule: before you add a critic, ask what the critic can see that the actor could not. If the answer is nothing, add a tool and not a critic. This finding predates reasoning models, which correct themselves better mid-thought, so measure it on yours.
+'''
+
+[[ladder]]
+ask = "Your agent hits its context limit in the middle of a long task and must compact: replace its history with something shorter. You are writing the instructions for that summary. What has to survive, what can go, and how would you find out that your summary is dropping something vital?"
+listen_for = ["Keep the user's request and constraints, ideally word for word", "Keep decisions made and why, what was tried and failed, and the current plan and open items", "Keep exact handles such as file paths, ids and names", "Raw outputs can go if they can be fetched again", "Test by comparing task success with and without compaction, or by asking questions about earlier facts"]
+trap = "Saying 'the important parts'."
+nudge = "Imagine taking over from a colleague mid-task, with one page of notes."
+idea = '''
+Write the note you would want on taking over a stranger's shift. The **request** in its own words. **Decisions** with reasons, so they are not reopened. **Dead ends**, so they are not walked again. **State**: what is done, what is next. **Handles**: exact paths and ids, because "the config file" is useless.
+
+What can go is anything you can look up again. Then attack it: plant a fact at step 3, compact at step 40, and ask for it at step 41. Keep the full log on disk either way. Compaction changes what the model sees and never what happened.
+'''
+
+[lab]
+type = "explore"
+title = "Forty steps in a small room"
+brief = "Every step adds a thought, an action and a big tool output. Choose how the harness makes room. Watch the size of the context, the total tokens you pay for, and what the agent can still remember."
+debrief = "There is no free option. Keeping everything overflows. Dropping from the front is cheap and forgets the assignment. Masking is nearly free but keeps growing slowly. Summarising is flat but costs calls and blurs details. Real harnesses mask first and compact later. These numbers come from a simple model of a transcript, not from a benchmark."
+compute = '''
+const base = 1000, think = 180, out = 900, note = 15, sum = 700, x = [], y = []; let paid = 0, calls = 0, since = 0, summed = false, max = 0;
+for (let i = 1; i <= p.n; i++) {
+  let c;
+  if (p.how === 'Keep everything') c = base + i * (think + out);
+  else if (p.how === 'Drop the oldest') c = Math.min(p.budget, base + i * (think + out));
+  else if (p.how === 'Mask old outputs') c = base + i * (think + note) + Math.min(i, p.keep) * out;
+  else { since++; c = base + (summed ? sum : 0) + since * (think + out); if (c > p.budget) { calls++; paid += c; summed = true; since = Math.min(p.keep, since); c = base + sum + since * (think + out); } }
+  x.push(i); y.push(c); paid += c; max = Math.max(max, c);
+}
+let naive = 0; for (let i = 1; i <= p.n; i++) naive += base + i * (think + out);
+const fits = max <= p.budget, over = base + p.n * (think + out) > p.budget;
+const task = !(p.how === 'Drop the oldest' && over), why = p.how === 'Drop the oldest' ? !over : true, log = p.how === 'Keep everything' || !over || (p.how === 'Mask old outputs' && p.n - 3 < p.keep);
+const yn = v => v ? 'yes' : 'no';
+return { fits, task, why, log, calls, ratio: paid / naive, stats: [['largest context', max.toLocaleString()], ['fits the budget', yn(fits)], ['tokens paid, total', Math.round(paid / 1000) + 'k'], ['summary calls', calls]], line: { xlab: 'Step', y: 'Context tokens', x, series: [['Context', y], ['Budget', x.map(() => p.budget)]] }, rows: [['Can the agent still see…', ''], ['the task it was given', yn(task)], ['why it made its early decisions', why ? (summed ? 'in outline' : 'yes') : 'no'], ['the exact error text from step 3', yn(log)]] };
+'''
+[[lab.param]]
+id = "how"
+label = "When space runs out"
+kind = "choice"
+options = ["Keep everything", "Drop the oldest", "Mask old outputs", "Summarise"]
+value = "Keep everything"
+[[lab.param]]
+id = "n"
+label = "Steps"
+min = 5
+max = 80
+step = 5
+value = 40
+[[lab.param]]
+id = "budget"
+label = "Context budget"
+min = 4000
+max = 40000
+step = 1000
+value = 16000
+unit = " tokens"
+[[lab.param]]
+id = "keep"
+label = "Recent outputs kept in full"
+min = 1
+max = 10
+step = 1
+value = 3
+[[lab.goal]]
+text = "Make the agent forget what it was asked to do."
+check = "!r.task"
+[[lab.goal]]
+text = "Fit 40 or more steps into 16,000 tokens or fewer, with every early decision intact and no extra model calls."
+check = "p.n>=40 && p.budget<=16000 && r.fits && r.why && r.calls===0 && r.task"
+[[lab.goal]]
+text = "Run 80 steps in 12,000 tokens or fewer without forgetting the task."
+check = "p.n===80 && p.budget<=12000 && r.fits && r.task"
+
+[[drill]]
+title = "The loop"
+provides = ["run_agent", "parse_call"]
+brief = '''
+This is the heart. Call the model, run the tool it asks for, show it the result, and repeat until it answers or the budget runs out.
+
+`llm` is **async**, so write `reply = await llm(messages)`. The parser is given. Add each reply as an `assistant` message and each result as a `tool` message.
+
+Rules that keep it alive: a malformed call goes back to the model as an error. So does an unknown tool or a tool that raises. After `max_steps` model calls, stop. Return `{"answer", "stop", "messages"}`, where `stop` is `"answer"` or `"max_steps"`, and the answer is `None` if it never came.
+'''
+starter = '''
+import json
+
+def parse_call(reply):
+    """Returns {"tool", "args"} if the reply holds a call, or None if it is a final answer.
+    Raises ValueError if it looks like a call but cannot be read."""
+    if "CALL" not in reply:
+        return None
+    body = reply.split("CALL", 1)[1].strip()
+    try:
+        call, _ = json.JSONDecoder().raw_decode(body)
+        return {"tool": call["tool"], "args": call.get("args", {})}
+    except Exception:
+        raise ValueError('write a call as: CALL {"tool": "name", "args": {...}}')
+
+async def run_agent(llm, tools, system, task, max_steps=8):
+    """tools: {name: function(**args)}"""
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
+    raise NotImplementedError
+'''
+solution = '''
+import json
+
+def parse_call(reply):
+    if "CALL" not in reply:
+        return None
+    body = reply.split("CALL", 1)[1].strip()
+    try:
+        call, _ = json.JSONDecoder().raw_decode(body)
+        return {"tool": call["tool"], "args": call.get("args", {})}
+    except Exception:
+        raise ValueError('write a call as: CALL {"tool": "name", "args": {...}}')
+
+async def run_agent(llm, tools, system, task, max_steps=8):
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
+    for _ in range(max_steps):
+        reply = await llm(messages)
+        messages.append({"role": "assistant", "content": reply})
+        try:
+            call = parse_call(reply)
+            if call is None:
+                return {"answer": reply, "stop": "answer", "messages": messages}
+            if call["tool"] not in tools:
+                raise ValueError(f"no tool named {call['tool']}. Available: {', '.join(tools)}")
+            result = str(tools[call["tool"]](**call["args"]))
+        except Exception as e:
+            result = f"error: {e}"
+        messages.append({"role": "tool", "content": result})
+    return {"answer": None, "stop": "max_steps", "messages": messages}
+'''
+tests = '''
+def script(*replies):
+    """A stand-in model that plays back fixed replies and remembers what it saw."""
+    left = list(replies)
+    async def llm(messages):
+        llm.saw.append([dict(m) for m in messages])
+        return left.pop(0) if left else 'CALL {"tool": "add", "args": {"a": 1, "b": 1}}'
+    llm.saw = []
+    return llm
+
+TOOLS = {"add": lambda a, b: a + b, "boom": lambda: 1 / 0}
+ADD = 'I will add. CALL {"tool": "add", "args": {"a": 2, "b": 3}}'
+
+async def test_direct():
+    """A plain reply is the answer"""
+    r = await run_agent(script("Hello"), TOOLS, "s", "t")
+    assert r["answer"] == "Hello" and r["stop"] == "answer", f"got {r}"
+
+async def test_tool_result_reaches_model():
+    """The model sees the tool's result on its next call"""
+    m = script(ADD, "It is 5")
+    r = await run_agent(m, TOOLS, "s", "t")
+    assert r["answer"] == "It is 5"
+    assert len(m.saw) == 2, f"expected 2 model calls, saw {len(m.saw)}"
+    assert m.saw[1][-1] == {"role": "tool", "content": "5"}, f"last message was {m.saw[1][-1]}"
+    assert m.saw[1][-2]["role"] == "assistant", "the model's own reply must be in the history too"
+
+async def test_malformed():
+    """A broken call comes back as an error and the run goes on"""
+    m = script("CALL {tool: add", "Sorry. Done")
+    r = await run_agent(m, TOOLS, "s", "t")
+    assert r["answer"] == "Sorry. Done"
+    assert "error" in m.saw[1][-1]["content"], "tell the model what was wrong"
+
+async def test_tool_raises():
+    """A tool that raises does not end the run"""
+    m = script('CALL {"tool": "boom"}', "It failed")
+    assert (await run_agent(m, TOOLS, "s", "t"))["answer"] == "It failed"
+
+async def test_unknown_tool():
+    """An unknown tool gets the list of real ones"""
+    m = script('CALL {"tool": "subtract"}', "ok")
+    await run_agent(m, TOOLS, "s", "t")
+    assert "add" in m.saw[1][-1]["content"], f"got {m.saw[1][-1]['content']!r}"
+
+async def test_budget():
+    """The loop stops at max_steps, even if the model never does"""
+    m = script()
+    r = await run_agent(m, TOOLS, "s", "t", max_steps=4)
+    assert r["stop"] == "max_steps" and r["answer"] is None
+    assert len(m.saw) == 4, f"max_steps=4 means 4 model calls, you made {len(m.saw)}"
+'''
+hints = ["The skeleton is `for _ in range(max_steps):` with `reply = await llm(messages)` inside, and the max_steps return after the loop.", "Append the assistant message before you look at the reply. That way it is in the history whatever happens next.", "One `try` can cover parsing, lookup and running. Whatever goes wrong becomes `result = f'error: {e}'`."]
+after = "That is an agent. Under every product with 'agent' in its name there is a loop of this shape."
+
+[[drill]]
+title = "Make room"
+provides = ["mask_observations"]
+brief = '''
+Keep the loop inside a budget. When the messages are too big, replace the content of `tool` messages with a short placeholder, **oldest first**, and stop as soon as it fits.
+
+Never touch the system, user or assistant messages, and never touch the last `keep` tool messages, even if that means staying over budget. The placeholder must be shorter than what it replaces, so leave outputs alone if masking would not shrink them. Return a new list and leave the original log intact.
+'''
+starter = '''
+def count(messages):
+    """A rough token count: four characters per token."""
+    return sum(len(m["content"]) // 4 + 4 for m in messages)
+
+def mask_observations(messages, budget, keep=2):
+    raise NotImplementedError
+'''
+solution = '''
+def count(messages):
+    return sum(len(m["content"]) // 4 + 4 for m in messages)
+
+def mask_observations(messages, budget, keep=2):
+    out = [dict(m) for m in messages]
+    results = [i for i, m in enumerate(out) if m["role"] == "tool"]
+    for i in results[:max(0, len(results) - keep)]:
+        if count(out) <= budget:
+            break
+        old = out[i]["content"]
+        note = f"[old output removed, {len(old)} characters]"
+        if len(note) < len(old):
+            out[i]["content"] = note
+    return out
+'''
+tests = '''
+def convo(n, size=400):
+    m = [{"role": "system", "content": "s" * 40}, {"role": "user", "content": "the task"}]
+    for i in range(n):
+        m += [{"role": "assistant", "content": f"thought {i}"}, {"role": "tool", "content": str(i) * size}]
+    return m
+
+def test_fits_already():
+    """Nothing changes when it already fits"""
+    m = convo(3)
+    assert mask_observations(m, 10_000) == m
+
+def test_oldest_first():
+    """The oldest output goes first, and it stops as soon as it fits"""
+    m = convo(5)
+    out = mask_observations(m, count(m) - 50)
+    changed = [i for i in range(len(m)) if m[i] != out[i]]
+    assert changed == [3], f"only the first output (index 3) needed to go, but these changed: {changed}"
+
+def test_protects():
+    """System, user and assistant messages survive any budget"""
+    m = convo(6)
+    out = mask_observations(m, 1)
+    for a, b in zip(m, out):
+        if a["role"] != "tool":
+            assert a == b, f"you changed a {a['role']} message"
+
+def test_keep():
+    """The last `keep` outputs are never masked"""
+    m = convo(6)
+    out = mask_observations(m, 1, keep=2)
+    assert out[-1] == m[-1] and out[-3] == m[-3], "the two newest outputs must stay"
+    assert out[-5] != m[-5], "the third newest should have been masked"
+
+def test_keep_zero():
+    """keep=0 allows every output to go"""
+    m = convo(2)
+    assert mask_observations(m, 1, keep=0)[-1] != m[-1], "watch out: results[:-0] is an empty list"
+
+def test_original_kept():
+    """The original log is not modified"""
+    m = convo(4)
+    before = [dict(x) for x in m]
+    mask_observations(m, 1)
+    assert m == before, "compaction changes what the model sees, never what happened"
+
+def test_short_outputs():
+    """Short outputs are left alone, because a placeholder would be longer"""
+    m = convo(4, size=2)
+    assert mask_observations(m, 1, keep=0) == m
+'''
+hints = ["Copy each message with `dict(m)` first. A copy of the list still shares the same dictionaries.", "Collect the positions of the tool messages, then leave off the last `keep`. Use `len(results) - keep`, because `[:-0]` does not do what you want.", "Check the count at the top of each pass so that you stop as soon as it fits."]
+after = "The full log stays yours for debugging, replay and evaluation. The model gets the edited version."
+
+[live]
+title = "Power on"
+button = "Run my loop, live"
+brief = "Everything so far used scripted replies. This runs **your** `run_agent` with Claude as the model, and two small tools: a calculator and a parts catalogue. Change the task and see how your loop copes. It uses your own Claude usage, up to 8 calls."
+task = "What is the total weight of two wings, one heart and one head, in grams? Then say how many Moths a 2 kg drone could carry if each needs those parts."
+max_calls = 8
+script = '''
+from kit import run_agent
+PARTS = {"wing": 14.5, "heart": 22, "head": 31, "antenna": 2.5, "leg": 6}
+def lookup(part):
+    if part not in PARTS:
+        raise ValueError(f"no part called {part!r}. Parts: {', '.join(PARTS)}")
+    return f"{part}: {PARTS[part]} g"
+def calc(expression):
+    if not set(expression) <= set("0123456789.+-*/() "):
+        raise ValueError("numbers and + - * / ( ) only")
+    if "**" in expression or len(expression) > 80:
+        raise ValueError("keep it simple")
+    return eval(expression)
+async def watched(messages):
+    reply = await llm(messages)
+    emit("model", reply)
+    return reply
+def shown(name, fn):
+    def run(**args):
+        try:
+            result = fn(**args)
+        except Exception as e:
+            emit(name, f"error: {e}")
+            raise
+        emit(name, result)
+        return result
+    return run
+system = """You are the Moth, a small careful agent. Work step by step.
+To use a tool, write one short thought, then a call on its own line, then stop:
+CALL {"tool": "lookup", "args": {"part": "wing"}}
+Tools: lookup(part) gives a part's weight. calc(expression) does arithmetic. Make one call per reply, and never guess a weight.
+When you are finished, reply with the answer and no call. Do not write the word CALL in capitals in a final answer."""
+r = await run_agent(watched, {"lookup": shown("lookup", lookup), "calc": shown("calc", calc)}, system, task, max_steps=8)
+emit("stopped", f"{r['stop']}, after {len(r['messages'])} messages")
+'''
+
+[oral]
+scene = "You are handed a coding agent that works well for 20 minutes and then gets strange. It repeats edits it already made, contradicts early decisions, and once forgot which repository it was in."
+question = "Diagnose it from those symptoms, then describe the context strategy you would put in place."
+rubric = ["Connects the symptoms to context growth or a bad truncation or compaction, not to a weak model", "Would confirm by reading the actual messages sent to the model at the point of failure", "Protects the task, decisions and exact handles from being dropped", "Combines strategies with an order and a trigger, such as mask outputs first, then compact", "Keeps the full log separate from what the model sees", "Tests the change with a planted fact or a comparison on long tasks"]
+
+[[quest]]
+title = "Homework 1, problems 7 and 11"
+time = "4 to 6 hours"
+brief = "Build the full loop and full compaction in the [real harness](https://github.com/cs329z/assignment1-harness). There are more failure cases than here, including replies cut off mid-call. Write down two design decisions as you go, because the design memo asks for them."
+proof = "Your two decisions"
+[[quest]]
+title = "Read a small harness end to end"
+time = "90 min"
+brief = "Read the source of mini-SWE-agent. It is short enough for one sitting. Find its loop, its stopping rule and what it does with long output, and compare each with yours."
+proof = "One thing it does that yours does not"
+
+[[card]]
+q = "What does observation masking keep, and what does it drop?"
+a = "It keeps the task, thoughts and actions, and replaces old tool outputs with placeholders. No model call needed."
+[[card]]
+q = "When does self-critique help?"
+a = "When it has outside evidence, such as a failing test. Without new information it can turn right answers into wrong ones."
+[[card]]
+q = "What two conditions make an evaluator-optimizer loop worthwhile?"
+a = "Criteria that are clear enough to check, and feedback that measurably improves the next attempt."
+[[card]]
+q = "What must a compaction summary preserve?"
+a = "The request, decisions with reasons, dead ends, current state and next steps, and exact handles such as paths and ids."
+[[card]]
+q = "Why return an error to the model and not raise it?"
+a = "The model can often fix it on the next step. A crash ends the run and wastes everything before it."
+
+[[source]]
+label = "Lecture 6 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture06.pdf"
+[[source]]
+label = "Lecture 6 video"
+url = "https://youtu.be/JC_pLC5EX_w"
+[[source]]
+label = "Building Effective AI Agents"
+url = "https://www.anthropic.com/engineering/building-effective-agents"
+why = "(the five workflow patterns)"
+[[source]]
+label = "Yao et al., ReAct"
+url = "https://arxiv.org/abs/2210.03629"
+[[source]]
+label = "Context Engineering for Agents"
+url = "https://www.langchain.com/blog/context-engineering-for-agents"
+[[source]]
+label = "Shinn et al., Reflexion"
+url = "https://arxiv.org/abs/2303.11366"
+[[source]]
+label = "Wang et al., Executable Code Actions"
+url = "https://arxiv.org/abs/2402.01030"

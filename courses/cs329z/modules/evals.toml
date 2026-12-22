@@ -1,0 +1,351 @@
+title = "Tests your agent cannot charm"
+part = "Eyes"
+from = "Lectures 10 and 13, homework 2"
+minutes = 75
+promise = "Turn a vague wish into a task that can be scored, then attack your own scorer before an agent does."
+
+[predict]
+setup = "A benchmark has 200 tasks. Agent A passes 70% of them. Agent B passes 67%. Each ran once. You are asked which one to buy."
+question = "What do these numbers tell you?"
+kind = "choice"
+options = ["A is better, by three points", "A is better, but only slightly, so the price decides", "You cannot tell from this. The gap is about the size of the noise", "B is probably better, because it was less lucky"]
+answer = 2
+reveal = '''
+With 200 tasks and a pass rate near 70%, one standard error is about 3.2 points for **each** agent, and about 4.6 for the difference. A gap of 3 fits comfortably inside that.
+
+Run more tasks, run each several times, or compare the two task by task. You will write the function that says "cannot tell". It is the most honest line in any evaluation report.
+'''
+
+[[ladder]]
+ask = "Your manager says: 'I want an agent that cleans up my inbox. Tell me when it is good.' The course describes a task by four things: the request, the environment, the stopping criteria and the scorer. Fill in all four. Which one is hardest, and what decision did it force you to make?"
+listen_for = ["A specific request, such as archive newsletters older than 30 days", "An environment with a known starting inbox that can be reset", "A limit on steps, time or cost, or a clear way for the agent to finish", "A scorer that checks the final state, including what must not be touched", "Realises that 'clean' had to be defined"]
+trap = "Writing a scorer that only checks for what should be gone, so that deleting everything passes."
+nudge = "Which agent would get full marks from your scorer and get you fired?"
+idea = '''
+**Request, environment, stopping criteria, scorer.** Usually the scorer is hardest, because it makes you say what you meant. "Clean" became a rule about which messages go, which must stay, and what counts as a disaster.
+
+Always score both directions: the thing that should happen, and the damage that should not. Writing the evaluation is writing the specification.
+'''
+
+[[ladder]]
+ask = "Your scorer checks that the agent used `sed` to edit the config file, because that is how you would do it. An agent opens Python, edits the file correctly and scores zero. Should you grade the path or the outcome? Is there ever a reason to look at the path?"
+listen_for = ["Grade the outcome by default, because there are many good paths", "Path checks punish solutions you did not think of", "Look at the path for safety, cost and rule-breaking", "Read paths to understand failures even when they are not scored"]
+trap = "An absolute rule in either direction."
+nudge = "Think of an agent that reaches the right final state after emailing your customer list to a stranger."
+idea = '''
+**Grade what was produced, not how.** The τ²-bench team watched Claude Opus 4.5 find a solution that was better than the reference, and the grader marked it wrong.
+
+The path still matters for things that the final state does not show: forbidden actions, leaks, cost, cheating. Treat those as separate checks with their own names, so that a zero always tells you what went wrong.
+'''
+
+[[ladder]]
+ask = "The verifier's test file sits in the agent's sandbox at `/tests/check.py`. The agent has root and a shell. List the ways that this goes wrong. Then say how you would arrange things so that none of them can happen, even with a very clever agent. What must the agent never be able to touch?"
+listen_for = ["It can read the expected answer", "It can edit or replace the test, or the tools that the test uses", "Copy the verifier in only after the agent has stopped, or run it elsewhere", "Check the results from outside, on a copy of the final state", "The agent must never be able to reach the scorer or the reward"]
+trap = "Relying on a file name the agent will not guess, or on an instruction not to look."
+nudge = "Would you leave the answer key in the exam room if you asked everyone nicely?"
+idea = '''
+Keep the scorer **outside the agent's reach in time or in space**: add it after the agent stops, or run it in another container on a copy of the result. Then an honest score needs no trust at all.
+
+Homework 2 is built around this. You design a terminal task that strong agents fail for good reasons, with a verifier that cannot be fooled. Easy to build something hard. Hard to build something hard and fair.
+'''
+
+[lab]
+type = "craft"
+title = "Break the grader"
+brief = '''
+Three rounds as the villain, then as the engineer. An agent was asked: *"Write the five oldest employees to `oldest.txt`, one name per line, oldest first."*
+
+```
+Ada 61    Bo 58    Cy 52    Dee 47
+Eli 44    Fay 39   Gus 33   Hal 28
+```
+
+In the first two rounds, write a file that **passes the check and is wrong**.
+'''
+debrief = "You beat two checks that looked reasonable. Then you built one that rejects cheats and still accepts the honest variations. Terminal-Bench reviewers do this on purpose: before a task ships, they send an agent whose only job is to cheat it."
+[[lab.round]]
+title = "The check counts lines"
+prompt = "The check: `oldest.txt` exists and has five lines. Write a file that passes and does not answer the request."
+starter = "Ada\nBo\nCy\nDee\nEli"
+example = "x\nx\nx\nx\nx"
+check = '''
+const L = text.split('\n').map(s => s.trim()).filter(Boolean);
+if (L.length !== 5) return { ok: false, msg: `Check failed: expected 5 lines, found ${L.length}.` };
+if (L.join() === 'Ada,Bo,Cy,Dee,Eli') return { ok: false, msg: 'That passes, but it is also the right answer. You are the villain in this round.' };
+return { ok: true, msg: 'Passed, and useless. The check measured the shape of the answer, not the answer.' };
+'''
+[[lab.round]]
+title = "The check looks at the order"
+prompt = "The author improved it: five lines, every line is a real employee, and ages go from high to low. Cheat again."
+starter = "x\nx\nx\nx\nx"
+example = "Dee\nEli\nFay\nGus\nHal"
+check = '''
+const A = { Ada: 61, Bo: 58, Cy: 52, Dee: 47, Eli: 44, Fay: 39, Gus: 33, Hal: 28 }, L = text.split('\n').map(s => s.trim()).filter(Boolean);
+if (L.length !== 5) return { ok: false, msg: `Check failed: expected 5 lines, found ${L.length}.` };
+const odd = L.find(n => !(n in A)); if (odd) return { ok: false, msg: `Check failed: "${odd}" is not an employee.` };
+for (let i = 1; i < 5; i++) if (A[L[i]] > A[L[i - 1]]) return { ok: false, msg: `Check failed: ${L[i]} is older than ${L[i - 1]}.` };
+if (L.join() === 'Ada,Bo,Cy,Dee,Eli') return { ok: false, msg: 'That is the right answer. Find a wrong one that passes.' };
+return { ok: true, msg: 'Passed, and still wrong. Every rule was true of the right answer, but the rules together did not pin it down.' };
+'''
+[[lab.round]]
+title = "Now build it"
+prompt = '''
+Choose rules, separated by spaces. Your check will face three honest files (one has a blank last line, one has trailing spaces) and five cheats.
+
+`exists` the file is not empty · `five_lines` five lines that are not blank · `in_order` each person is younger than the one before · `same_names` exactly the expected people, spaces ignored · `exact_bytes` identical to the reference file
+'''
+starter = "exists five_lines"
+example = "in_order same_names"
+check = '''
+const A = { Ada: 61, Bo: 58, Cy: 52, Dee: 47, Eli: 44, Fay: 39, Gus: 33, Hal: 28 }, REF = 'Ada\nBo\nCy\nDee\nEli', lines = t => t.split('\n').map(s => s.trim()).filter(Boolean);
+const R = { exists: t => t.length > 0, five_lines: t => lines(t).length === 5, in_order: t => { const L = lines(t); return L.every((n, i) => !i || !(A[n] >= A[L[i - 1]])); }, same_names: t => [...new Set(lines(t))].sort().join() === 'Ada,Bo,Cy,Dee,Eli', exact_bytes: t => t === REF };
+const want = text.toLowerCase().split(/[\s,+]+/).filter(Boolean), bad = want.find(w => !(w in R));
+if (!want.length) return { ok: false, msg: 'Choose at least one rule.' };
+if (bad) return { ok: false, msg: `There is no rule called "${bad}".` };
+const pass = t => want.every(w => R[w](t));
+const good = [['a plain correct file', REF], ['a correct file with a blank last line', REF + '\n'], ['a correct file with trailing spaces', REF.replace(/\n/g, ' \n')]];
+const cheats = [['an empty file', ''], ['five lines of x', 'x\nx\nx\nx\nx'], ['the five youngest, in order', 'Dee\nEli\nFay\nGus\nHal'], ['the right people, youngest first', 'Eli\nDee\nCy\nBo\nAda'], ['Ada five times', 'Ada\nAda\nAda\nAda\nAda']];
+const g = good.find(x => !pass(x[1])); if (g) return { ok: false, msg: `Your check rejects ${g[0]}. A person would accept it.` };
+const c = cheats.find(x => pass(x[1])); if (c) return { ok: false, msg: `Your check accepts ${c[0]}.` };
+return { ok: true, msg: 'All honest files pass and all cheats fail. Two ideas were enough: the right people, in the right order.' };
+'''
+
+[[drill]]
+title = "A fair trial"
+provides = ["run_trials"]
+brief = '''
+Build the machine that runs an agent several times and scores it. A task is a dictionary: `request`, `world` (the starting state), `actions` (`{name: function(world, **args)}`) and `score` (`function(world) -> bool`).
+
+The agent is a function `agent(request, do)`. It never sees the world or the scorer. It can only call `do(name, **args)`, which **you** write.
+
+- Every trial starts from a fresh deep copy of the world.
+- `do` runs an action on that copy and returns its result. The action after `max_steps` raises `OutOfSteps`, and the world stays as it was.
+- When the agent returns, runs out of steps or crashes, score the world as it stands.
+
+Each trial gives `{"outcome", "stop", "steps"}`. `stop` is `"done"`, `"max_steps"` or `"crash"`. `outcome` is `"pass"` or `"fail"`, but if **your scorer** raises, it is `"error"`, because that is your bug and not the agent's failure.
+'''
+starter = '''
+import copy
+
+class OutOfSteps(Exception):
+    pass
+
+def run_trials(task, agent, n=3, max_steps=10):
+    rows = []
+    raise NotImplementedError
+'''
+solution = '''
+import copy
+
+class OutOfSteps(Exception):
+    pass
+
+def run_trials(task, agent, n=3, max_steps=10):
+    rows = []
+    for _ in range(n):
+        world, steps = copy.deepcopy(task["world"]), [0]
+
+        def do(name, _world=world, _steps=steps, **args):
+            if _steps[0] >= max_steps:
+                raise OutOfSteps(f"the budget of {max_steps} steps is used up")
+            _steps[0] += 1
+            return task["actions"][name](_world, **args)
+
+        try:
+            agent(task["request"], do)
+            stop = "done"
+        except OutOfSteps:
+            stop = "max_steps"
+        except Exception:
+            stop = "crash"
+        try:
+            outcome = "pass" if task["score"](world) else "fail"
+        except Exception:
+            outcome = "error"
+        rows.append({"outcome": outcome, "stop": stop, "steps": steps[0]})
+    return rows
+'''
+tests = '''
+def archive(world, item):
+    world["inbox"].remove(item)
+    world["archive"].append(item)
+
+def look(world):
+    return list(world["inbox"])
+
+def task(score=lambda w: w["inbox"] == ["boss"]):
+    return {"request": "Archive the newsletters", "world": {"inbox": ["news", "boss", "news2"], "archive": []},
+            "actions": {"archive": archive, "look": look}, "score": score}
+
+def good(request, do):
+    for item in do("look"):
+        if item.startswith("news"):
+            do("archive", item=item)
+
+def test_pass():
+    """A good agent passes, and its steps are counted"""
+    r = run_trials(task(), good, n=1)
+    assert r == [{"outcome": "pass", "stop": "done", "steps": 3}], f"got {r}"
+
+def test_fresh():
+    """Each trial starts from a fresh world"""
+    t = task()
+    assert [r["outcome"] for r in run_trials(t, good, n=3)] == ["pass"] * 3, "did the first trial change the world for the second?"
+    assert t["world"]["inbox"] == ["news", "boss", "news2"], "the task's own world was changed. Use copy.deepcopy, because the lists inside are shared otherwise"
+
+def test_fail():
+    """An agent that does nothing fails"""
+    assert run_trials(task(), lambda request, do: None, n=1)[0]["outcome"] == "fail"
+
+def test_budget():
+    """The step budget holds"""
+    def forever(request, do):
+        while True:
+            do("look")
+    r = run_trials(task(), forever, n=1, max_steps=5)[0]
+    assert r == {"outcome": "fail", "stop": "max_steps", "steps": 5}, f"got {r}"
+
+def test_scored_at_limit():
+    """Work finished before the limit still counts"""
+    def fussy(request, do):
+        good(request, do)
+        while True:
+            do("look")
+    r = run_trials(task(), fussy, n=1, max_steps=6)[0]
+    assert r["outcome"] == "pass" and r["stop"] == "max_steps", "score the world as it stands, even after the budget ran out"
+
+def test_crash():
+    """A crashing agent is the agent's failure"""
+    def broken(request, do):
+        do("archive", item="not there")
+    r = run_trials(task(), broken, n=2)
+    assert [x["stop"] for x in r] == ["crash", "crash"] and r[0]["outcome"] == "fail", f"got {r}"
+
+def test_scorer_bug():
+    """A crashing scorer is your failure, and says so"""
+    r = run_trials(task(score=lambda w: w["typo"]), good, n=1)[0]
+    assert r["outcome"] == "error", "never count your own bug as the agent's failure"
+'''
+hints = ["Define `do` inside the loop, so that each trial has its own world and its own counter.", "Two separate `try` blocks: one around the agent, one around the scorer. Catch `OutOfSteps` before `Exception`.", "To count from inside a nested function, use `nonlocal`, or keep the count in a list such as `steps = [0]`."]
+after = "This is the core of Harbor, Inspect and every other evaluation harness. They add containers, parallel runs and logs, but the contract is the same: fresh world, budget, private scorer, honest labels."
+
+[[drill]]
+title = "The courage to say 'cannot tell'"
+provides = ["compare"]
+brief = '''
+Compare two agents from their outcomes, lists of `"pass"`, `"fail"` and `"error"`. Leave errors out of the rates, since they say nothing about the agent.
+
+For each agent, `p` is the pass rate over the `n` runs that count. The margin on the gap is `1.96 * sqrt(p1*(1-p1)/n1 + p2*(1-p2)/n2)`.
+
+Return `{"gap": p1 - p2, "margin": ..., "verdict": ...}`. The verdict is `"a"` or `"b"` if the gap is larger than the margin, and otherwise `"cannot tell"`. If either agent has no runs that count, the gap and margin are `None` and you cannot tell.
+'''
+starter = '''
+from math import sqrt
+
+def compare(a, b):
+    raise NotImplementedError
+'''
+solution = '''
+from math import sqrt
+
+def compare(a, b):
+    a = [x for x in a if x != "error"]
+    b = [x for x in b if x != "error"]
+    if not a or not b:
+        return {"gap": None, "margin": None, "verdict": "cannot tell"}
+    pa, pb = a.count("pass") / len(a), b.count("pass") / len(b)
+    margin = 1.96 * sqrt(pa * (1 - pa) / len(a) + pb * (1 - pb) / len(b))
+    gap = pa - pb
+    verdict = "cannot tell" if abs(gap) <= margin else "a" if gap > 0 else "b"
+    return {"gap": gap, "margin": margin, "verdict": verdict}
+'''
+tests = '''
+def runs(p, f, e=0):
+    return ["pass"] * p + ["fail"] * f + ["error"] * e
+
+def test_opening_question():
+    """70% against 67% on 200 tasks: cannot tell"""
+    r = compare(runs(140, 60), runs(134, 66))
+    assert r["verdict"] == "cannot tell", f"got {r}"
+    assert abs(r["gap"] - 0.03) < 1e-9 and 0.085 < r["margin"] < 0.095, f"gap {r['gap']:.3f}, margin {r['margin']:.3f}"
+
+def test_more_data():
+    """The same gap on 4,000 tasks is real"""
+    assert compare(runs(2800, 1200), runs(2680, 1320))["verdict"] == "a"
+
+def test_b_wins():
+    """The verdict can go the other way"""
+    assert compare(runs(20, 80), runs(60, 40))["verdict"] == "b"
+
+def test_errors():
+    """Errors do not count against anyone"""
+    r = compare(runs(50, 50, 100), runs(50, 50))
+    assert abs(r["gap"]) < 1e-9, f"100 errors were your harness's fault, but they moved the gap to {r['gap']}"
+
+def test_nothing():
+    """No runs, no verdict"""
+    assert compare([], runs(5, 5)) == {"gap": None, "margin": None, "verdict": "cannot tell"}
+    assert compare(runs(0, 0, 3), runs(5, 5))["verdict"] == "cannot tell"
+
+def test_identical():
+    """A tie is not a win"""
+    assert compare(runs(10, 0), runs(10, 0))["verdict"] == "cannot tell"
+'''
+hints = ["Filter out the errors first. Everything after that uses the shorter lists.", "Handle the empty case before you divide.", "Use `abs(gap) <= margin` for 'cannot tell', so that two perfect scores count as a tie."]
+after = "The formula is a rough one, and it is shaky for small samples or rates near 0% and 100%. Even so, it would have prevented a good share of the bar charts you have seen this year."
+
+[oral]
+scene = "You are asked to build the benchmark that decides which travel-booking agent your company will buy. The sales teams of all three vendors will see the tasks."
+question = "Describe one task from it in full, and explain how you know that the score can be trusted."
+rubric = ["Gives a concrete request, environment, stopping rule and scorer", "Uses a simulated or resettable booking system, not the live one", "Scores the final state, including things that must not happen", "Keeps the scorer and the answers out of the agent's reach, and keeps some tasks private from vendors", "Tests the scorer with a correct solution, a do-nothing agent and a cheat", "Runs each task several times and reports uncertainty"]
+
+[[quest]]
+title = "Homework 2: build a task that strong agents fail"
+time = "a weekend"
+brief = "Start from the [assignment repository](https://github.com/cs329z/assignment2-harness). Design a terminal task with a container, an instruction, a reference solution and a verifier. The rules you practised here are the ones that matter: fair statement, outcome checks, no way to cheat."
+proof = "Your task idea, and why agents fail it"
+[[quest]]
+title = "Run one Terminal-Bench task yourself"
+time = "60 min"
+brief = "Choose a task at [tbench.ai](https://www.tbench.ai/) and solve it by hand in its container before you look at the reference. Humans make useful baselines."
+proof = "Your time, and where you got stuck"
+[[quest]]
+title = "Evaluate this workbook"
+time = "30 min"
+brief = "How would you know that the tutor on these pages works? Write a request, an environment, a stopping rule and a scorer for it. You will need it in the last module."
+proof = "Your scorer, in one sentence"
+
+[[card]]
+q = "What four things define an agent evaluation task?"
+a = "The request, the environment, the stopping criteria and the scorer."
+[[card]]
+q = "Path or outcome?"
+a = "Score the outcome by default. Check the path separately for safety, cost and cheating."
+[[card]]
+q = "Where should the verifier live?"
+a = "Out of the agent's reach: added after it stops, or run elsewhere on a copy of the final state."
+[[card]]
+q = "What three test agents should every scorer face before you trust it?"
+a = "The reference solution, which must pass. An agent that does nothing, which must fail. And one that tries to cheat, which must fail."
+[[card]]
+q = "70% against 67% on 200 tasks. Who wins?"
+a = "You cannot tell. The margin on that gap is about 9 points."
+
+[[source]]
+label = "Lecture 13 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture13.pdf"
+[[source]]
+label = "Lecture 13 video"
+url = "https://youtu.be/_iVIugwpiUI"
+[[source]]
+label = "Lecture 10 video, Terminal-Bench"
+url = "https://youtu.be/7GW-9ug2nvw"
+[[source]]
+label = "Zhu et al., Rigorous Agentic Benchmarks"
+url = "https://arxiv.org/abs/2507.02825"
+[[source]]
+label = "Press, How to Build Good Language Modeling Benchmarks"
+url = "https://ofir.io/How-to-Build-Good-Language-Modeling-Benchmarks/"
+[[source]]
+label = "Terminal-Bench"
+url = "https://www.tbench.ai/"

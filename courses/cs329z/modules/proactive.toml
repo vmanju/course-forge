@@ -1,0 +1,231 @@
+title = "When to speak first"
+part = "Wingtip lights"
+from = "Lecture 19"
+minutes = 50
+promise = "Teach an agent the hardest skill of all: when to stay quiet."
+
+[predict]
+setup = "Your assistant noticed something and could interrupt you. A useful interruption is worth 1 point to you. A useless one costs 3, because it breaks your focus. If it stays silent when it could have helped, you lose half a point."
+question = "How sure must it be that it is right before interrupting pays off?"
+kind = "number"
+unit = "%"
+answer = 67
+tolerance = 8
+reveal = '''
+**67%.** Interrupting gives you P × 1 − (1 − P) × 3. Silence gives you −P × 0.5. The two are equal at P = 3 ÷ (1 + 3 + 0.5) = 0.67.
+
+"More likely than not" is not enough here. The bar depends on what a mistake costs, not on how clever the assistant is. Eric Horvitz worked with this kind of sum in 1999, and it is the trigger inside GUMBO, a proactive assistant built at Stanford.
+'''
+
+[[ladder]]
+ask = "Your assistant knows that you will miss your train unless you leave in ten minutes. You are presenting to a customer, with your screen shared. The suggestion is correct and valuable. Should it speak? What information does the decision need beyond whether the suggestion is right?"
+listen_for = ["The cost of an interruption depends on the moment", "Who else can see or hear it", "How soon the value runs out", "There are quieter channels: a watch, a delayed note, acting without asking"]
+trap = "Treating it as only a question of accuracy, and answering yes because it is right."
+nudge = "Would a good human assistant walk to the front of the room?"
+idea = '''
+A proactive agent makes **three decisions**: whether, when and how. Being right about the content is the easy part. In the lecture's words, timing is the hard part.
+
+So score them apart. One study of proactive help measures "when" with precision and recall, and "what" by how well it fits the need. A correct suggestion at the wrong moment is a failure of its own kind.
+'''
+
+[[ladder]]
+ask = "To help you, the assistant reads your screen all day. Yesterday that included a friend's message about their divorce. Today it suggests, helpfully, that you 'check in on Sam about the divorce' while a colleague is looking at your screen. No data left your laptop. Was there a privacy violation?"
+listen_for = ["Yes, the information moved into a context where it did not belong", "The friend is a bystander who never agreed to be observed", "Privacy is about appropriate flow, not only about where data is stored", "Do not store some things, or keep them for one setting only"]
+trap = "Saying no because nothing was uploaded or leaked to a company."
+nudge = "Whose secret was it, and who had they told it to?"
+idea = '''
+This is **contextual integrity**: information carries the rules of the setting in which it was shared. A secret told to you is not a fact for your office screen.
+
+On-device processing solves where the data is stored. It does not solve this. An always-on agent also watches **bystanders**, everyone in your chats and calendar, who never installed anything. Ask what it should never write down, before you ask what it should never say.
+'''
+
+[[ladder]]
+ask = "You launch the assistant and want to know if its suggestions are good. People accept 30% of them. Is that good? Think of two very different assistants with the same 30%. What else would you measure?"
+listen_for = ["Acceptance ignores the help it failed to offer", "An assistant that rarely speaks can look perfect", "Measure missed chances, dismissals, muting and uninstalls", "Consider that people may accept to make it go away, and that novelty wears off"]
+trap = "Choosing a target number for acceptance and optimising for it."
+nudge = "What would you never see in a log of suggestions that were shown?"
+idea = '''
+The log shows two of the four cases: helpful prompts and annoying ones. It does not show **missed help**, or silence that was right.
+
+The lecture's case study, Coco, learns from both sides: people's reactions, and signs that someone was stuck while it said nothing. In a one-week study with ten people, its timing score went from 0.199 to 0.515. Better, and a long way from solved.
+'''
+
+[lab]
+type = "explore"
+title = "The interrupt gate"
+brief = "Set what a good suggestion is worth, what a bad one costs, and what silence costs when help was needed. Then play a day of 40 possible suggestions and see which ones get through."
+debrief = "The threshold comes from the costs alone. A better model does not lower the bar. It moves more suggestions above it. Notice also that a low bar feels generous to the designer and exhausting to the user."
+compute = '''
+const bar = p.miss + p.b + p.fp > 0 ? p.fp / (p.b + p.fp + p.miss) : 1; let shown = 0, good = 0, bad = 0, missed = 0, net = 0;
+let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+for (let i = 0; i < 40; i++) { const real = rnd() < .4, u = (rnd() + rnd()) / 2, k = p.skill / 100, conf = real ? .5 + k * .5 * Math.sqrt(u) + (1 - k) * (rnd() - .5) * .9 : .5 - k * .5 * Math.sqrt(u) + (1 - k) * (rnd() - .5) * .9, c = Math.min(1, Math.max(0, conf)); if (c > bar) { shown++; if (real) { good++; net += p.b; } else { bad++; net -= p.fp; } } else if (real) { missed++; net -= p.miss; } }
+const x = [], a = [], b = []; for (let i = 0; i <= 20; i++) { const q = i / 20; x.push(i * 5); a.push(q * p.b - (1 - q) * p.fp); b.push(-q * p.miss); }
+const prec = shown ? good / shown : 0;
+return { bar, shown, good, bad, missed, net, prec, stats: [['must be this sure', Math.round(bar * 100) + '%'], ['interruptions today', shown], ['of those, useful', good], ['chances missed', missed]], bars: [['Useful', good / 40, String(good), 2], ['Annoying', bad / 40, String(bad), 1], ['Missed', missed / 40, String(missed), 3]], say: 'Your day, in points: ' + net.toFixed(1) + '.' };
+'''
+[[lab.param]]
+id = "b"
+label = "Value of useful help"
+min = 0.5
+max = 10
+step = 0.5
+value = 3
+[[lab.param]]
+id = "fp"
+label = "Cost of a useless interruption"
+min = 0.5
+max = 10
+step = 0.5
+value = 1
+[[lab.param]]
+id = "miss"
+label = "Cost of missing a chance to help"
+min = 0
+max = 10
+step = 0.5
+value = 1
+[[lab.param]]
+id = "skill"
+label = "How well it can tell the two apart"
+min = 0
+max = 100
+step = 10
+value = 40
+unit = "%"
+[[lab.goal]]
+text = "Set the costs for someone in deep work, so that it must be at least 80% sure."
+check = "r.bar>=0.8"
+[[lab.goal]]
+text = "Set the costs for a smoke alarm, which should speak at 10% or less."
+check = "r.bar<=0.1"
+[[lab.goal]]
+text = "With a bar of at least 60%, have a day with 8 or more useful interruptions and at most one annoying one."
+check = "r.bar>=0.6 && r.good>=8 && r.bad<=1"
+
+[[drill]]
+title = "Know when to hold back"
+provides = ["threshold", "choose"]
+brief = '''
+First, `threshold(benefit, false_alarm, missed)`: how sure must the agent be? Interrupt when P exceeds `false_alarm / (benefit + false_alarm + missed)`.
+
+Then `choose(suggestions, false_alarm, missed, cap=3, dismissed=())`. Each suggestion is `{"at", "topic", "p", "benefit"}`.
+
+- Keep a suggestion only if its `p` is **above** the threshold for its own benefit.
+- Drop any topic that appears two or more times in `dismissed`. The person has answered that question.
+- If more than `cap` remain, keep those with the highest expected gain over staying silent: `p * (benefit + missed) - (1 - p) * false_alarm`.
+- Return the survivors in time order.
+'''
+starter = '''
+def threshold(benefit, false_alarm, missed):
+    raise NotImplementedError
+
+def choose(suggestions, false_alarm, missed, cap=3, dismissed=()):
+    raise NotImplementedError
+'''
+solution = '''
+def threshold(benefit, false_alarm, missed):
+    return false_alarm / (benefit + false_alarm + missed)
+
+def choose(suggestions, false_alarm, missed, cap=3, dismissed=()):
+    dismissed = list(dismissed)
+    gain = lambda s: s["p"] * (s["benefit"] + missed) - (1 - s["p"]) * false_alarm
+    good = [s for s in suggestions
+            if s["p"] > threshold(s["benefit"], false_alarm, missed) and dismissed.count(s["topic"]) < 2]
+    best = sorted(good, key=gain, reverse=True)[:cap]
+    return sorted(best, key=lambda s: s["at"])
+'''
+tests = '''
+S = lambda at, topic, p, benefit=1: {"at": at, "topic": topic, "p": p, "benefit": benefit}
+topics = lambda r: [s["topic"] for s in r]
+
+def test_threshold():
+    """The opening question: 67%"""
+    assert abs(threshold(1, 3, 0.5) - 2 / 3) < 1e-9
+
+def test_threshold_moves():
+    """A smoke alarm speaks early, a shopping tip hardly ever"""
+    assert threshold(100, 1, 100) < 0.01 and threshold(0.1, 5, 0) > 0.95
+
+def test_filter():
+    """Unsure suggestions stay quiet"""
+    assert topics(choose([S(1, "a", .9), S(2, "b", .5)], 3, .5)) == ["a"]
+
+def test_own_benefit():
+    """A big benefit lowers the bar for that suggestion"""
+    assert topics(choose([S(1, "train", .4, 20), S(2, "tip", .4, 1)], 3, .5)) == ["train"], "use each suggestion's own benefit"
+
+def test_exact():
+    """Exactly at the threshold is not above it"""
+    assert choose([S(1, "a", .5, 1)], 1, 0) == [], "on a tie, stay quiet"
+
+def test_cap():
+    """The cap keeps the most valuable, not the first"""
+    day = [S(9, "a", .8, 1), S(10, "b", .9, 5), S(11, "c", .85, 2), S(12, "d", .95, 9)]
+    assert topics(choose(day, 1, 0, cap=2)) == ["b", "d"], f"got {topics(choose(day, 1, 0, cap=2))}"
+
+def test_time_order():
+    """The result is in time order"""
+    day = [S(15, "late", .99, 9), S(8, "early", .9, 1)]
+    assert topics(choose(day, 1, 0)) == ["early", "late"]
+
+def test_mute():
+    """Two dismissals mute a topic, one does not"""
+    day = [S(1, "a", .9), S(2, "b", .9)]
+    assert topics(choose(day, 1, 0, dismissed=["a", "b", "a"])) == ["b"]
+
+def test_quiet():
+    """A quiet day is a valid answer"""
+    assert choose([], 1, 1) == [] and choose([S(1, "a", .9)], 1, 0, cap=0) == []
+'''
+hints = ["Do it in three passes: filter, take the best `cap`, sort by time.", "Work out the threshold inside the loop, because each suggestion has its own benefit.", "`sorted(good, key=gain, reverse=True)[:cap]` keeps the best. Then sort those by `at`."]
+after = "Two small rules here do more for trust than a better model would: the daily cap, and taking 'no' for an answer."
+
+[oral]
+scene = "A company offers you a pendant that listens all day and whispers useful things in your ear. Reviewers say the suggestions are clever. Most people stop wearing it after nine days."
+question = "What do you think went wrong, and what would you change first?"
+rubric = ["Separates the quality of suggestions from their timing and number", "Reasons about the costs: interruption, false alarms, missed help", "Raises bystanders and contextual privacy", "Proposes learning from dismissals, with a cap or a quiet default", "Names a measure that captures the problem, such as retention or missed help, and not only acceptance"]
+
+[[quest]]
+title = "Log a day of interruptions"
+time = "10 min, over one day"
+brief = "For one day, note every notification that you get: useful now, useful later or useless. Work out the precision of your phone."
+proof = "Your phone's precision, in percent"
+[[quest]]
+title = "Be the assistant"
+time = "30 min"
+brief = "Choose someone you know well. Write five suggestions that you could make to them tomorrow, each with a probability that it helps. Then ask them."
+proof = "Your calibration: what you said, and what they said"
+[[quest]]
+title = "Read how GUM forms beliefs"
+time = "60 min"
+brief = "Read the [General User Models paper](https://arxiv.org/abs/2505.10831). It keeps statements about you, each with a confidence. Decide which statements about you should never be stored, however certain."
+proof = "Your rule, without private details"
+
+[[card]]
+q = "How sure must an agent be before it interrupts?"
+a = "More than C(false alarm) ÷ (benefit + C(false alarm) + C(missed help))."
+[[card]]
+q = "What is contextual integrity?"
+a = "Information should only flow in ways that fit the setting in which it was shared. Storing it locally does not guarantee that."
+[[card]]
+q = "What does an acceptance rate hide?"
+a = "The help that was never offered. An assistant that rarely speaks can look perfect."
+[[card]]
+q = "Who are the bystanders of an always-on agent?"
+a = "The people in your messages, calendar and room. They are observed, and they never agreed to it."
+
+[[source]]
+label = "Lecture 19 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture19.pdf"
+[[source]]
+label = "Lecture 19 video"
+url = "https://youtu.be/qGPH0rxoBwE"
+[[source]]
+label = "Shaikh et al., General User Models"
+url = "https://arxiv.org/abs/2505.10831"
+[[source]]
+label = "Shaikh et al., Learning Next Action Predictors"
+url = "https://arxiv.org/abs/2603.05923"
+[[source]]
+label = "Coco, a proactive agent"
+url = "https://github.com/collaborative-agents/coco"

@@ -1,0 +1,22 @@
+id = "fairvotes"
+title = "Fair votes: build the ballot box"
+short = "Fair votes"
+tagline = "Two evenings on a question that sounds easy: given what everyone wants, who should win? You will break one voting rule, build another, and find out why no rule is safe."
+thing = "ballot box"
+learner = "a curious adult with no maths beyond school, who can read simple Python"
+search = "A small interactive workbook on voting systems. The learner predicts, discusses, simulates and codes, and fits two parts of a ballot box."
+path_title = "The build order"
+path_note = "Each part takes four or five stages: predict, discuss, lab, sometimes build, and defend."
+end_title = "Where this goes"
+end_note = '''
+Real elections add districts, turnout and money. Take what you know here to the rules of a place you can vote in.
+
+This is a small example course. It ships with course-forge to show the format.
+'''
+
+[theme]
+field = "light-dark(#0f5a4a,#0b3d33)"
+
+[[units]]
+title = "Counting"
+modules = ["splitvote", "cycles"]

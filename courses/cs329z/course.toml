@@ -1,0 +1,36 @@
+id = "cs329z"
+title = "CS329Z: build the Moth"
+short = "CS329Z workbook"
+tagline = "Stanford's Engineering AI Agents, as a kit. Seventeen parts, each one an idea you argue for, a mechanism you play with, and working Python you write. Fit them all and you have an agent that runs."
+thing = "Moth"
+learner = "a working builder who wants to master agentic AI engineering, is comfortable reading Python, and learns best by being challenged and having fun"
+search = "An interactive workbook for Stanford CS329Z, Engineering AI Agents. The learner predicts, argues with a Socratic tutor, plays with simulations, writes Python that is tested in the page, and sits a short oral exam for each of 17 modules. Finished modules fit parts onto a blueprint of a mechanical moth on a blue field."
+path_title = "The build order"
+path_note = "Work top to bottom, or start wherever you are curious. Each part takes five stages: predict, discuss, lab, build, defend. A part is fitted when all five are done."
+end_title = "Where this goes"
+end_note = '''
+Part 6 is the first power-on: your own loop, running live. Part 17 joins your parts into one agent, then hands it a document written by an attacker.
+
+After that, take the Moth outside. Homework 1 asks for the full-size harness with a real email archive, homework 2 asks you to build an evaluation that frontier models fail, and the course project asks for something people would use. The side quests lead there one step at a time.
+
+This is an independent study companion to the public CS329Z site, written from its syllabus and slides. It is not affiliated with Stanford, and it does not contain homework solutions.
+'''
+
+[[units]]
+title = "Foundations"
+modules = ["anatomy", "llm"]
+[[units]]
+title = "Building blocks"
+modules = ["rag", "tools"]
+[[units]]
+title = "Agent design"
+modules = ["frameworks", "patterns", "memory", "multi"]
+[[units]]
+title = "Improving agents"
+modules = ["optimize", "data", "select"]
+[[units]]
+title = "Measuring agents"
+modules = ["evals", "judge"]
+[[units]]
+title = "Agents in the world"
+modules = ["safety", "coding", "proactive", "capstone"]

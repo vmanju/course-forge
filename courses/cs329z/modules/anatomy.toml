@@ -1,0 +1,222 @@
+title = "What is an agent, really?"
+part = "Thorax"
+from = "Lecture 1"
+minutes = 50
+promise = "Draw the line between a workflow and an agent, and say what an agent's reliability costs you."
+
+[predict]
+setup = "You build an agent that books travel. It takes 20 steps, and every step has to go right. You measured each step on its own: **95% reliable**."
+question = "What percentage of whole trips succeed?"
+kind = "number"
+unit = "%"
+answer = 36
+tolerance = 6
+reveal = '''
+0.95 multiplied by itself 20 times is **0.358**. A part that works 19 times in 20 gives you a product that fails almost two times in three.
+
+This is the first fact of agent engineering: errors compound along the trajectory. Most of the course is a response to it. Better models raise the 0.95. Tools and verification catch the failures. Evaluation tells you which step is the weak one.
+'''
+
+[[ladder]]
+ask = "A support team wants AI to handle refund tickets. One engineer writes code that classifies the ticket, looks up the policy, then drafts a reply. Another gives a model the same tools and lets it decide what to do next. Which would you ship first, and what would have to be true of the tickets to change your mind?"
+listen_for = ["The difference is who controls the next step: code in a workflow, the model in an agent", "Ship the workflow first when the steps are known and repeatable, because it is cheaper, testable and predictable", "Move to an agent when the right next step depends on what was just observed and cannot be listed in advance", "Real systems mix the two, for example a workflow with one agentic step"]
+trap = "Treating 'agent' as the more advanced and therefore better option, or defining it by whether it uses tools."
+nudge = "Pick one, then describe a ticket that would break it."
+idea = '''
+**Who decides the next step?** That is the whole distinction. Both systems call models and tools. In a workflow the control flow lives in code you can read. In an agent it lives in the model's choices.
+
+You pay for the freedom: more tokens, more variance, harder tests. So buy it only where the path cannot be written down. A common good shape is a workflow whose one uncertain step is handed to an agent.
+'''
+
+[[ladder]]
+ask = "Chain-of-thought lets a model reason before answering. ReAct interleaves reasoning with actions and observations. Suppose a model reasons beautifully for ten sentences from one wrong fact in sentence two. Why does adding actions change what happens, when adding more reasoning would not?"
+listen_for = ["Reasoning alone only consumes its own output, so an early false fact is never challenged", "An observation is information from outside the model that can contradict it", "Reasoning still matters because it picks the next action and interprets the observation"]
+trap = "Saying ReAct is better because it thinks more, or because tools are more accurate."
+nudge = "Where does new information enter each system?"
+idea = '''
+Pure reasoning is a closed system. Whatever sentence two says becomes evidence for sentence three. An **observation** is the only thing in the loop that the model did not write, so it is the only thing that can prove the model wrong.
+
+The reasoning earns its place too. It turns "the page did not mention it" into "search for the predecessor product instead". Actions without thoughts are a random walk; thoughts without observations are a daydream.
+'''
+
+[[ladder]]
+ask = "Your agent is on step 14 of 30 when the machine loses power. The model itself is unharmed, because it lives on somebody else's server. What exactly has to be on disk for the agent to pick up at step 15, and what does that tell you about where an agent 'is'?"
+listen_for = ["The model is stateless between calls", "The transcript of thoughts, actions and observations is the agent's state", "The outside world has also changed and must be consistent with the transcript", "So the harness, not the model, owns the agent's identity and memory"]
+trap = "Assuming the model remembers the session on the provider's side."
+nudge = "List everything the next model call needs to see."
+idea = '''
+The model keeps nothing between calls. Every call receives the whole story again. So the agent **is its transcript**, plus whatever it has already done to the world.
+
+That has a practical edge. Save the transcript and you can resume, replay, branch, debug and evaluate. Lose it, or let it disagree with the world, and no model quality will save you. The code that owns the transcript is called the harness, and you are about to write its smallest version.
+'''
+
+[lab]
+type = "explore"
+title = "Fight compounding error"
+brief = "Each step succeeds with some probability. You can add a **checker** that catches some of the bad steps and lets the agent retry them. See which lever matters."
+debrief = "Verification beats raw step quality over long horizons. A checker that catches nearly everything turns a 90% step into a 99.8% step, which no model upgrade this year will do for you. That is why agents shine where checking is cheap: code with tests, search with sources, forms with validators."
+compute = '''
+let s = 0, cost = 0, miss = (1 - p.step) * p.catch_;
+for (let i = 0; i <= p.retries; i++) { s += p.step * miss ** i; cost += miss ** i; }
+const all = s ** p.n, bare = p.step ** p.n, x = [], a = [], b = [];
+for (let n = 1; n <= 80; n++) { x.push(n); a.push(s ** n); b.push(p.step ** n); }
+const pc = v => (v * 100).toFixed(v < .1 ? 1 : 0) + '%';
+return { all, bare, stats: [['whole task succeeds', pc(all)], ['one step, after checking', pc(s)], ['calls per step', cost.toFixed(2)]], line: { xlab: 'Steps', y: 'Task success', x, max: 1, fmt: '%', mark: p.n, series: [['With checker', a], ['Without', b]] } };
+'''
+[[lab.param]]
+id = "step"
+label = "One step succeeds"
+min = 0.7
+max = 0.99
+step = 0.01
+value = 0.95
+[[lab.param]]
+id = "n"
+label = "Steps in the task"
+min = 1
+max = 80
+step = 1
+value = 20
+[[lab.param]]
+id = "catch_"
+label = "Share of bad steps the checker catches"
+min = 0
+max = 1
+step = 0.02
+value = 0
+[[lab.param]]
+id = "retries"
+label = "Retries allowed per step"
+min = 0
+max = 4
+step = 1
+value = 0
+[[lab.goal]]
+text = "Get a 40-step task above 90% with steps that are only 90% reliable or worse."
+check = "p.n>=40 && p.step<=0.9 && r.all>0.9"
+[[lab.goal]]
+text = "Find a task length where steps that are 97% reliable or better still fail most of the time, with no checker."
+check = "p.step>=0.97 && p.catch_===0 && r.all<0.5"
+
+[[drill]]
+title = "One heartbeat"
+provides = ["turn"]
+brief = '''
+Write a single turn of an agent. The model looks at the state and returns a decision. You carry it out and return the **new** state.
+
+A decision is either `{"think": str, "act": tool_name, "arg": value}` or `{"think": str, "answer": str}`. Record what happened by adding an event to `state["events"]`: `{"think", "act", "arg", "obs"}` for an action, `{"think", "answer"}` for an answer.
+
+Tools break and models name tools that do not exist. Neither may crash the agent: the failure becomes the observation, as a string starting with `error:`.
+'''
+starter = '''
+def turn(state, model, tools):
+    """state: {"task": str, "events": list, "answer": None or str}
+    model: function(state) -> decision
+    tools: {name: function(arg) -> anything}
+    Returns a new state and leaves the old one unchanged."""
+    raise NotImplementedError
+'''
+solution = '''
+def turn(state, model, tools):
+    d = model(state)
+    if "answer" in d:
+        event = {"think": d.get("think", ""), "answer": d["answer"]}
+        return {**state, "events": state["events"] + [event], "answer": d["answer"]}
+    name, arg = d.get("act"), d.get("arg")
+    if name not in tools:
+        obs = f"error: no tool named {name}. Available: {', '.join(sorted(tools))}"
+    else:
+        try:
+            obs = tools[name](arg)
+        except Exception as e:
+            obs = f"error: {type(e).__name__}: {e}"
+    event = {"think": d.get("think", ""), "act": name, "arg": arg, "obs": obs}
+    return {**state, "events": state["events"] + [event]}
+'''
+tests = '''
+START = {"task": "add 2 and 3", "events": [], "answer": None}
+TOOLS = {"add": lambda a: a[0] + a[1], "boom": lambda a: 1 / 0}
+
+def test_action():
+    """An action runs the tool and records the observation"""
+    s = turn(START, lambda s: {"think": "use add", "act": "add", "arg": [2, 3]}, TOOLS)
+    assert s["events"] == [{"think": "use add", "act": "add", "arg": [2, 3], "obs": 5}], f"events were {s['events']}"
+    assert s["answer"] is None, "an action should not set an answer"
+
+def test_answer():
+    """An answer ends up in state['answer'] and in the events"""
+    s = turn(START, lambda s: {"think": "done", "answer": "5"}, TOOLS)
+    assert s["answer"] == "5"
+    assert s["events"][-1].get("answer") == "5", "the answer belongs in the transcript too"
+
+def test_old_state_untouched():
+    """The old state is left alone, so you can branch or replay from it"""
+    before = {"task": "t", "events": [], "answer": None}
+    turn(before, lambda s: {"think": "", "act": "add", "arg": [1, 1]}, TOOLS)
+    assert before == {"task": "t", "events": [], "answer": None}, "you changed the state you were given"
+
+def test_tool_crash():
+    """A crashing tool becomes an observation"""
+    s = turn(START, lambda s: {"think": "", "act": "boom", "arg": 0}, TOOLS)
+    assert str(s["events"][-1]["obs"]).startswith("error:"), "the observation should start with 'error:'"
+
+def test_unknown_tool():
+    """A tool that does not exist becomes an observation that names the real ones"""
+    s = turn(START, lambda s: {"think": "", "act": "ad", "arg": 0}, TOOLS)
+    obs = s["events"][-1]["obs"]
+    assert obs.startswith("error:") and "add" in obs, f"help the model recover: tell it which tools exist. Got {obs!r}"
+
+def test_model_sees_history():
+    """Two turns in a row: the model sees the first observation"""
+    def model(s):
+        return {"think": "", "answer": str(s["events"][-1]["obs"])} if s["events"] else {"think": "", "act": "add", "arg": [2, 3]}
+    assert turn(turn(START, model, TOOLS), model, TOOLS)["answer"] == "5"
+'''
+hints = ["Handle the answer case first and return early. What is left is always an action.", "`state['events'] + [event]` builds a new list. `state['events'].append(event)` changes the old one.", "Work out the observation in three cases: name not in tools, tool raises, tool returns. Then build the event once."]
+after = "That function is the thorax: everything else bolts onto it. Notice that the state is a plain value you can save, compare and replay, and that failures are data the model gets to read."
+
+[oral]
+scene = "A hospital wants an 'autonomous agent' to schedule follow-up appointments: read the discharge note, find the right clinic, check availability, book, and message the patient."
+question = "Which of those steps would you let the model decide, which would you fix in code, and how would you explain the reliability you expect to the hospital's director?"
+rubric = ["Assigns control step by step instead of choosing one label for the whole system", "Fixes consequential or irreversible steps, such as booking and messaging, in code or behind a check", "Uses compounding: estimates or reasons about whole-task success from per-step reliability", "Names at least one concrete verification step and what it catches", "Says what happens when the system is unsure, such as handing over to a person"]
+
+[[quest]]
+title = "Dissect an agent you use"
+time = "30 min"
+brief = "Take any agent you have access to and give it a small real task. Write down every step, and mark each one: did code decide this, or did the model? Then find the step you would verify first."
+proof = "Which step, and why that one"
+[[quest]]
+title = "Measure one step"
+time = "45 min"
+brief = "Pick a single step you would want from a model, such as pulling a date out of an email. Run it on 20 real examples and count. Now raise your number to the 20th power and decide whether you would ship it."
+proof = "Your two numbers"
+
+[[card]]
+q = "What single question separates a workflow from an agent?"
+a = "Who decides the next step: code you wrote (workflow), or the model based on what it just observed (agent)."
+[[card]]
+q = "Steps are 95% reliable. Roughly how reliable is a 20-step task, and what are the two ways out?"
+a = "About 36%. Take fewer or better steps, or catch and retry bad ones. Verification usually wins over long horizons."
+[[card]]
+q = "Between two model calls, where does an agent's state live?"
+a = "In the transcript the harness keeps, and in the changes already made to the world. The model itself remembers nothing."
+[[card]]
+q = "Why can an observation fix an error that more reasoning cannot?"
+a = "It is the only thing in the loop the model did not write, so it is the only thing that can contradict it."
+
+[[source]]
+label = "Lecture 1 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture01.pdf"
+[[source]]
+label = "Lecture 1 video"
+url = "https://youtu.be/DGI4vucR71w"
+[[source]]
+label = "Zaharia et al., The Shift from Models to Compound AI Systems"
+url = "https://bair.berkeley.edu/blog/2024/02/18/compound-ai-systems/"
+why = "(short; read this one first)"
+[[source]]
+label = "Weng, LLM Powered Autonomous Agents"
+url = "https://lilianweng.github.io/posts/2023-06-23-agent/"
+[[source]]
+label = "Kapoor et al., AI Agents That Matter"
+url = "https://arxiv.org/abs/2407.01502"

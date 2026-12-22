@@ -1,0 +1,144 @@
+title = "How the least liked option wins"
+part = "Slot"
+from = "Example, part 1"
+minutes = 45
+promise = "Spot a split vote, and count an instant runoff in code."
+
+[predict]
+setup = "Nine friends choose dinner. Four want curry first and would hate anything else. Three rank pizza, then pasta, then curry. Two rank pasta, then pizza, then curry. Everyone names only their first choice, and the most votes win."
+question = "How many of the nine put the winner last?"
+kind = "number"
+unit = "friends"
+answer = 5
+tolerance = 0
+reveal = '''
+**Five of nine.** Curry wins with four votes, although a majority likes it least. The other five agree with each other that they would rather have Italian, but they split their vote between two dishes.
+
+This rule is called **plurality**. It counts first choices and throws the rest away.
+'''
+
+[[ladder]]
+ask = "In the dinner vote, the pasta fans see the result coming. What could they do with their ballots to get something they like better, and what does that do to what the vote tells you?"
+listen_for = ["They could vote for pizza, their second choice", "Pizza would then win with five votes", "The ballots would no longer show what people truly want"]
+trap = "Saying that they should persuade the curry fans."
+nudge = "They have two votes, and pasta cannot win. What are those two votes worth elsewhere?"
+idea = '''
+This is **tactical voting**. When a rule punishes honest ballots, people stop giving them. The count is still correct, but it no longer measures what you meant to measure.
+'''
+
+[[ladder]]
+ask = "Someone proposes a fix: if nobody has more than half, drop the option with the fewest first choices, move those ballots to their next choice, and count again. Run it on the dinner vote. Who wins, and whose mind had to change?"
+listen_for = ["Pasta has the fewest first choices and is dropped", "Its two ballots move to pizza", "Pizza wins five to four", "Nobody changed their mind, because the ballots already held the second choice"]
+trap = "Removing the ballots of the dropped option along with the option."
+nudge = "Which dish goes first, and what does the next line on those ballots say?"
+idea = '''
+This is an **instant runoff**. It uses information that people had already written down. A split between similar options does less damage, because the votes find each other again.
+'''
+
+[lab]
+type = "explore"
+title = "The spoiler"
+brief = "Two similar candidates face a rival. Move voters between the two and watch who wins under each rule."
+debrief = "Under plurality, the rival can win with a minority, because the majority is split. The runoff gives the same answer wherever the split falls."
+compute = '''
+const a = p.major * p.split / 100, b = p.major - a, c = 100 - p.major, top = Math.max(a, b, c), name = v => v === a ? 'Ash' : v === b ? 'Birch' : 'Rival';
+const plur = c >= Math.max(a, b) ? 'Rival' : name(top), run = p.major > 50 ? (a >= b ? 'Ash' : 'Birch') : 'Rival', pc = v => Math.round(v) + '%';
+return { plur, run, stats: [['plurality winner', plur], ['runoff winner', run]], bars: [['Ash', a / 100, pc(a), 1], ['Birch', b / 100, pc(b), 1], ['Rival', c / 100, pc(c), 2]] };
+'''
+[[lab.param]]
+id = "major"
+label = "Voters who prefer Ash or Birch to the rival"
+min = 30
+max = 90
+step = 1
+value = 75
+unit = "%"
+[[lab.param]]
+id = "split"
+label = "Of those, first choice Ash"
+min = 0
+max = 100
+step = 5
+value = 80
+unit = "%"
+[[lab.goal]]
+text = "Make the rival win under plurality, although at least 60% prefer both others."
+check = "p.major>=60 && r.plur==='Rival'"
+[[lab.goal]]
+text = "Make the two rules agree on the rival."
+check = "r.plur==='Rival' && r.run==='Rival'"
+
+[[drill]]
+title = "Count a runoff"
+provides = ["runoff"]
+brief = '''
+`runoff(ballots)` takes a list of ballots. Each is a list of names, favourite first. Return the winner.
+
+- Count first choices. If someone has **more than half** of the ballots that still name anyone, they win.
+- Otherwise drop the name with the fewest first choices and count again. On a tie for last place, drop the name that comes first in the alphabet.
+- Ballots may be short. When every name on one is gone, it no longer counts.
+'''
+starter = '''
+def runoff(ballots):
+    raise NotImplementedError
+'''
+solution = '''
+def runoff(ballots):
+    names = {n for b in ballots for n in b}
+    while names:
+        firsts = [next(n for n in b if n in names) for b in ballots if any(n in names for n in b)]
+        votes = {n: firsts.count(n) for n in names}
+        best = max(sorted(votes), key=votes.get)
+        if votes[best] * 2 > len(firsts) or len(names) == 1:
+            return best
+        names.discard(min(sorted(votes), key=votes.get))
+    return None
+'''
+tests = '''
+DINNER = [["curry"]] * 4 + [["pizza", "pasta", "curry"]] * 3 + [["pasta", "pizza", "curry"]] * 2
+
+def test_majority():
+    """More than half wins at once"""
+    assert runoff([["a", "b"]] * 3 + [["b", "a"]] * 2) == "a"
+
+def test_dinner():
+    """Dinner is pizza"""
+    got = runoff(DINNER)
+    assert got == "pizza", f"got {got}. Did the pasta ballots move on to their second choice?"
+
+def test_half_is_not_enough():
+    """Exactly half does not win yet"""
+    got = runoff([["a"]] * 4 + [["b", "c"]] * 3 + [["c", "b"]] * 1)
+    assert got == "b", f"got {got}. a has 4 of 8, which is not more than half. c goes first, and then a and b tie for last"
+
+def test_short_ballots():
+    """Used-up ballots stop counting"""
+    assert runoff([["a"]] * 3 + [["b"]] * 2 + [["c"]] * 2) == "a", "when b is gone, its ballots are empty, and a has 3 of the 5 that are left"
+'''
+hints = ["Keep a set of names that are still in. The ballots never need to change.", "In each round, find the first name on each ballot that is still in. A ballot with none is skipped.", "Compare `votes * 2` with the number of ballots that still count."]
+after = "Ireland elects its president this way, and Australia its House of Representatives."
+
+[oral]
+scene = "A club of 200 elects its chair by show of hands. Last year three popular people split the vote, and someone won with 28%."
+question = "Which change do you propose, and what will the club dislike about it?"
+rubric = ["Names the split vote as the cause", "Proposes ranked ballots or a second round", "Admits a cost, such as slower counting or being harder to explain", "Suggests a check, such as recounting last year's vote with the new rule"]
+
+[[quest]]
+title = "Rank your next group decision"
+time = "20 min"
+brief = "Next time a group picks a film or a restaurant, collect full rankings. Count them with both rules."
+proof = "Did the two rules agree?"
+
+[[card]]
+q = "What does plurality ignore?"
+a = "Everything on the ballot below the first choice."
+[[card]]
+q = "What happens in one round of an instant runoff?"
+a = "If nobody has more than half, the option with the fewest first choices goes, and its ballots move to their next choice."
+[[card]]
+q = "What is tactical voting?"
+a = "Voting for something other than your honest favourite, because the rule makes that work better."
+
+[[source]]
+label = "Stanford Encyclopedia of Philosophy, Voting Methods"
+url = "https://plato.stanford.edu/entries/voting-methods/"

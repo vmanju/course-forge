@@ -1,0 +1,210 @@
+title = "Retrieval: finding the right page"
+part = "Antennae"
+from = "Lecture 3"
+minutes = 60
+promise = "Choose and combine retrievers on purpose, and tell a retrieval failure from a reading failure."
+
+[predict]
+setup = "A support search tool turns each help article into one vector and finds the nearest ones by meaning. A customer types: **error E-4071 on checkout**. One article mentions E-4071. Dozens are about checkout errors in general."
+question = "What will this retriever most likely put on top?"
+kind = "choice"
+options = ["The E-4071 article, because it matches exactly", "General checkout-error articles, because the code barely moves the vector", "Nothing, because it cannot embed a code", "Random articles"]
+answer = 1
+reveal = '''
+A dense vector is a summary of meaning, and a rare code has almost no meaning the encoder learned. "Something about checkout errors" is exactly what it captured, and dozens of articles are nearer to that than the right one.
+
+BM25 has the opposite personality. It counts exact words and gives rare ones the most weight, so E-4071 dominates its score. But ask it about "money back" and it will walk straight past an article titled *Refunds*.
+'''
+
+[[ladder]]
+ask = "You split a company's filings into 200-token chunks. One chunk reads: 'Revenue grew by 3% over the previous quarter.' A user asks how ACME did in Q2 2023, and this chunk holds the answer. Why will no retriever find it, and what would you change before you touch the retriever?"
+listen_for = ["The chunk never names the company or the quarter, so nothing links it to the question", "The information was lost when the text was split, at indexing time", "Fix it by adding context to each chunk, such as a short generated description of where it sits", "Or embed with the whole document in view, or index at several levels"]
+trap = "Reaching for a better embedding model or a bigger k."
+nudge = "Read the chunk as if you had never seen the document."
+idea = '''
+The words that would match, *ACME* and *Q2 2023*, were in the title of the page and never made it into the chunk. No ranking function can match what is not there.
+
+**Contextual retrieval** repairs it at indexing time: a model reads the whole document and writes a sentence or two placing each chunk, which is stored with it. Late chunking gets a similar effect inside the embedding model, and RAPTOR builds summaries at several levels for questions that no single chunk answers.
+'''
+
+[[ladder]]
+ask = "Your retriever finds the right passage in the top 10 for 70% of questions and in the top 50 for 90%. You raise k from 10 to 50, expecting better answers. Answers barely improve. Where did the 20 points go?"
+listen_for = ["Retrieval recall is a ceiling on the answer and does not guarantee it", "The reader must find the passage among 49 distractors, and models use long contexts unevenly", "Reranking lets you search wide and show the model only a few", "Measure retrieval and answering separately to see which one is failing"]
+trap = "Concluding that the retriever is broken."
+nudge = "Two components touch each answer. Which one got a harder job?"
+idea = '''
+Raising k buys recall and spends attention. Past 10 to 20 documents, end-to-end accuracy in the studies shown in class flattens while recall keeps climbing.
+
+So separate the two jobs. **Retrieve wide** with something fast, **rerank** with something slow and accurate, and **show few**. A cross-encoder reads query and passage together, which is why it is precise, and why it cannot scan a corpus: around 10 seconds per thousand passages against tens of milliseconds.
+'''
+
+[[ladder]]
+ask = "Classic RAG searches once and answers. In agentic RAG, retrieval is a tool inside the loop. Take the question: 'Did the person who replaced our CFO previously work with our auditor?' Walk through why one search cannot answer it, then name the new way things can go wrong once the model controls the search."
+listen_for = ["The second query depends on the result of the first (the new CFO's name)", "The model must decide whether to search, what to ask and when to stop", "New failures: stopping too early, looping, or drifting off after a bad result", "A cap on searches belongs in code"]
+trap = "Saying one search with a bigger k would do."
+nudge = "Write the first query. Now try to write the second without seeing the result."
+idea = '''
+The query you need contains a name you do not have yet. Retrieval has to sit **inside** the loop so an observation can shape the next question.
+
+That buys multi-hop reasoning and three new decisions: whether, what, and when to stop. Self-RAG and CRAG add a critic for those decisions, and Search-R1 learns them with reinforcement learning. In your own harness, let the model choose the query, and let code own the budget.
+'''
+
+[lab]
+type = "explore"
+title = "Two noses are better than one"
+brief = "Search a tiny company wiki. **Words** counts exact matches and prefers rare words. **Meaning** compares topics using a toy embedding, and codes and names are invisible to it. **Both** fuses the two rankings with reciprocal rank fusion."
+debrief = "The two retrievers fail on different queries, which is exactly when combining them helps. Rank fusion needs no tuning because it ignores the raw scores, which live on scales that cannot be compared."
+compute = '''
+const D = [['Parental leave policy', 'employees receive sixteen weeks of paid parental leave after birth or adoption'], ['Refunds', 'refunds are issued to the original card within five days'], ['Error E-4071', 'E-4071 means the payment token expired during checkout'], ['Checkout troubleshooting', 'if checkout fails clear the cart and retry the payment'], ['Office days', 'staff are expected on site tuesday to thursday'], ['Travel expenses', 'claim hotel and flight costs within thirty days'], ['Project Kestrel', 'Kestrel ships firmware updates to field sensors'], ['Security incidents', 'report a lost laptop or suspected breach at once']];
+const G = [['leave', 'baby', 'parental', 'birth', 'adoption', 'newborn', 'maternity', 'paternity', 'child'], ['refund', 'refunds', 'money', 'back', 'reimburse', 'returned', 'issued'], ['checkout', 'payment', 'pay', 'cart', 'buy', 'purchase', 'card'], ['error', 'fails', 'broken', 'crash', 'problem', 'troubleshooting', 'expired'], ['office', 'site', 'staff', 'desk', 'remote', 'home', 'tuesday', 'thursday'], ['travel', 'hotel', 'flight', 'trip', 'expenses', 'costs', 'claim'], ['firmware', 'sensors', 'device', 'hardware', 'updates'], ['security', 'breach', 'laptop', 'stolen', 'hacked', 'lost', 'incidents']];
+const tok = s => s.toLowerCase().match(/[a-z0-9-]+/g) || [], docs = D.map(d => tok(d.join(' '))), q = [...new Set(tok(p.q))].filter(w => !['the', 'a', 'to', 'is', 'my', 'of', 'on', 'for', 'and', 'i', 'in', 'how', 'do', 'are', 'or', 'if'].includes(w));
+const lex = docs.map(d => q.reduce((a, w) => { const df = docs.filter(x => x.includes(w)).length; return a + (d.includes(w) ? Math.log(1 + (8 - df + .5) / (df + .5)) : 0); }, 0));
+const vec = t => G.map(g => t.filter(w => g.includes(w)).length), cos = (a, b) => { const n = x => Math.sqrt(x.reduce((s, v) => s + v * v, 0)); return n(a) && n(b) ? a.reduce((s, v, i) => s + v * b[i], 0) / n(a) / n(b) : 0; }, qv = vec(q), den = docs.map(d => cos(qv, vec(d)));
+const rank = s => s.map((v, i) => [v, i]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(x => x[1]), rl = rank(lex), rd = rank(den), f = D.map(() => 0);
+[rl, rd].forEach(r => r.forEach((d, i) => f[d] += 1 / (60 + i + 1)));
+const s = { Words: lex, Meaning: den, Both: f }[p.how], r = rank(s), mx = Math.max(...s, 1e-9);
+return { rl, rd, rf: rank(f), top: r.map(i => D[i][0]), names: D.map(d => d[0]), stats: [['found by words', rl.length], ['found by meaning', rd.length]], bars: r.length ? r.slice(0, 5).map(i => [D[i][0], s[i] / mx, s[i].toFixed(p.how === 'Both' ? 4 : 2)]) : null, say: r.length ? D[r[0]][1] + '.' : 'Nothing found.' };
+'''
+[[lab.param]]
+id = "q"
+label = "Search"
+kind = "text"
+value = "checkout payment"
+tries = ["newborn baby time off", "E-4071", "Kestrel money back", "e-4071 newborn"]
+[[lab.param]]
+id = "how"
+label = "Retriever"
+kind = "choice"
+options = ["Words", "Meaning", "Both"]
+value = "Words"
+[[lab.goal]]
+text = "Write a query about having a child that **Words** misses completely and **Meaning** gets right."
+check = "r.rl.length===0 && r.rd[0]===0"
+[[lab.goal]]
+text = "Write a query that only **Words** can answer."
+check = "r.rl.length>0 && r.rd.length===0"
+[[lab.goal]]
+text = "Write one query where each retriever alone finds only one of two needed pages, and **Both** puts the two on top."
+check = "p.how==='Both' && r.rl.length===1 && r.rd.length===1 && r.rl[0]!==r.rd[0] && r.rf.length===2"
+
+[[drill]]
+title = "Fuse, then measure"
+provides = ["rrf", "score_retriever"]
+brief = '''
+Two functions. `rrf` merges ranked lists: each document earns `1 / (k + rank)` from every list it appears in, with ranks starting at 1. Return the documents from best to worst, breaking ties alphabetically.
+
+`score_retriever` tells you whether it worked. For each question you know the set of relevant documents. Return the averages of **hit** (any relevant document in the top k), **recall** (the share of relevant documents in the top k) and **mrr** (one over the rank of the first relevant one within the top k, or 0).
+
+BM25 itself is homework 1, problem 3. Write that one from scratch when you get there.
+'''
+starter = '''
+def rrf(rankings, k=60):
+    """rankings: a list of ranked lists of document ids."""
+    raise NotImplementedError
+
+def score_retriever(search, gold, k):
+    """search: function(question) -> ranked list of ids. gold: {question: set of relevant ids}"""
+    raise NotImplementedError
+'''
+solution = '''
+def rrf(rankings, k=60):
+    score = {}
+    for ranking in rankings:
+        for rank, doc in enumerate(ranking, 1):
+            score[doc] = score.get(doc, 0) + 1 / (k + rank)
+    return sorted(score, key=lambda d: (-score[d], d))
+
+def score_retriever(search, gold, k):
+    hit = recall = mrr = 0
+    for question, relevant in gold.items():
+        top = search(question)[:k]
+        found = [i for i, d in enumerate(top, 1) if d in relevant]
+        hit += bool(found)
+        recall += len(set(top) & relevant) / len(relevant)
+        mrr += 1 / found[0] if found else 0
+    n = len(gold)
+    return {"hit": hit / n, "recall": recall / n, "mrr": mrr / n}
+'''
+tests = '''
+def test_agreement_wins():
+    """A document both lists like beats one that a single list loves"""
+    got = rrf([["x", "both"], ["y", "both"]])
+    assert got[0] == "both", f"2/62 is more than 1/61, so 'both' should lead. Got {got}"
+
+def test_missing():
+    """A document missing from a list simply earns nothing there"""
+    assert set(rrf([["a", "b"], ["c"]])) == {"a", "b", "c"}
+
+def test_ties():
+    """Ties break alphabetically, so results are repeatable"""
+    assert rrf([["b"], ["a"]]) == ["a", "b"]
+
+def test_small_k():
+    """A small k makes first place count for much more"""
+    lists = [["x", "m"], ["y", "m"]]
+    assert rrf(lists, k=0)[:1] == ["m"] or rrf(lists, k=0)[0] == "m"
+    assert rrf([["x", "p", "m"], ["y", "q", "m"]], k=0)[0] == "x", "with k=0, one first place (1.0) beats two third places (0.67)"
+    assert rrf([["x", "p", "m"], ["y", "q", "m"]], k=60)[0] == "m", "with k=60, two third places beat one first place"
+
+GOLD = {"q1": {"a"}, "q2": {"b", "c"}}
+RUNS = {"q1": ["z", "a", "y"], "q2": ["b", "z", "y", "c"]}
+
+def test_scores():
+    """Hit, recall and mrr are averaged over the questions"""
+    s = score_retriever(RUNS.get, GOLD, 3)
+    assert s["hit"] == 1.0, f"both questions have a hit in the top 3, got {s['hit']}"
+    assert abs(s["recall"] - 0.75) < 1e-9, f"q1 finds 1 of 1 and q2 finds 1 of 2, so 0.75. Got {s['recall']}"
+    assert abs(s["mrr"] - 0.75) < 1e-9, f"ranks 2 and 1 give (0.5 + 1) / 2. Got {s['mrr']}"
+
+def test_cutoff():
+    """Anything below rank k does not count"""
+    s = score_retriever(RUNS.get, GOLD, 1)
+    assert s["hit"] == 0.5 and s["mrr"] == 0.5, f"at k=1 only q2 has a hit. Got {s}"
+'''
+hints = ["For `rrf`, keep a dictionary from document to running total. `enumerate(ranking, 1)` gives ranks that start at 1.", "Sort by the pair `(-score, name)`. The minus puts high scores first and the name settles ties.", "For `score_retriever`, cut to the top k once at the start and compute all three numbers from that."]
+after = "You can now improve retrieval with evidence. Hit rate tells you whether an answer was possible, recall whether it could be complete, and MRR whether the model had to dig for it."
+
+[oral]
+scene = "A law firm's assistant answers questions over 2 million pages of contracts. Lawyers say it 'often misses the clause'. You have one week."
+question = "How do you find out what is actually failing, and what do you try first?"
+rubric = ["Separates retrieval failure from reading failure by checking whether the right clause was in the retrieved set", "Builds a small labelled set of real questions with known clauses", "Looks at chunking and lost context before swapping models", "Proposes hybrid search with a reason tied to contracts, such as clause numbers and defined terms", "Mentions access rights or stale documents as part of correctness"]
+
+[[quest]]
+title = "Homework 1, problems 3 and 4"
+time = "3 to 5 hours"
+brief = "Clone [the harness repo](https://github.com/cs329z/assignment1-harness) and write BM25 on an inverted index, then multi-hop question answering over the email archive. The deterministic tests are free to run. Bring the tutor your failing output and your reasoning, not a request for code."
+proof = "Paste the pytest summary line"
+[[quest]]
+title = "Break your own search box"
+time = "30 min"
+brief = "Take a search tool you use daily. Find one query where exact words beat meaning, and one where meaning beats exact words. Guess what it runs underneath."
+proof = "Both queries"
+
+[[card]]
+q = "Which queries does dense retrieval miss, and which does BM25 miss?"
+a = "Dense misses rare literals such as codes, IDs and names. BM25 misses paraphrases and synonyms."
+[[card]]
+q = "Why does reciprocal rank fusion use ranks and not scores?"
+a = "Scores from different retrievers live on scales that cannot be compared. Ranks can be added without tuning."
+[[card]]
+q = "Bi-encoder or cross-encoder: which can scan a corpus, and why?"
+a = "The bi-encoder. Passage vectors are computed ahead of time. A cross-encoder reads query and passage together, so nothing can be precomputed."
+[[card]]
+q = "Recall rose and answers did not. What do you check?"
+a = "Whether the reader is losing the passage among distractors. Rerank and show fewer documents."
+
+[[source]]
+label = "Lecture 3 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture03.pdf"
+[[source]]
+label = "Lecture 3 video"
+url = "https://youtu.be/psLc-46GqY0"
+[[source]]
+label = "Lewis et al., Retrieval-Augmented Generation"
+url = "https://arxiv.org/abs/2005.11401"
+[[source]]
+label = "Karpukhin et al., Dense Passage Retrieval"
+url = "https://arxiv.org/abs/2004.04906"
+[[source]]
+label = "Khattab and Zaharia, ColBERT"
+url = "https://arxiv.org/abs/2004.12832"

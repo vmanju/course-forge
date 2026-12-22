@@ -1,0 +1,248 @@
+title = "Tools: giving the model hands"
+part = "Forelegs"
+from = "Lecture 4"
+minutes = 60
+promise = "Design tools a model can use correctly, and errors it can recover from."
+
+[predict]
+setup = "Your agent has 8 well-described tools and picks the right one 95% of the time. You connect every integration the company owns, and now it has 60 tools. Each new one is well described too."
+question = "What happens on the original tasks, which still need only the original 8?"
+kind = "choice"
+options = ["Nothing. The extra tools are ignored", "It gets better, because it has more options", "It gets worse, though nothing it needs has changed", "It refuses to start"]
+answer = 2
+reveal = '''
+Tool descriptions are prompt. Sixty of them compete for attention, several sound alike, and all of them are paid for on every call. The model now has to rule out `find_records` and `lookup_entity` before it reaches `search`.
+
+That is why serious harnesses load tools on demand, and why ToolLLM and Gorilla put a retriever in front of thousands of APIs. The number of tools you **can** connect and the number the model should **see** are different numbers.
+'''
+
+[[ladder]]
+ask = "An agent has two tools: `search(query)`, described as 'Searches', and `find_records(text)`, described as 'Finds records'. It picks the wrong one half the time. Without touching the model, how do you fix it, and how would you check the fix?"
+listen_for = ["The description is the only thing the model knows about the tool, so it is prompt engineering", "Say when to use each one, and when not to, with an example of the input", "Merge or remove tools that overlap", "Test selection on a set of requests with known correct tools"]
+trap = "Suggesting a smarter model or adding 'choose carefully' to the system prompt."
+nudge = "Put yourself in the model's place. What do you know about each tool?"
+idea = '''
+The model sees a name, a description and a schema. It cannot read your code or your mind. If a new colleague could not choose between two tools from their descriptions, neither can the model.
+
+Good descriptions say **when** to use the tool, what comes back, and when to use the other one. Often the best fix is deletion: one tool with a clear job beats two with blurry ones. Then measure. Selection accuracy on 30 labelled requests is an afternoon's work.
+'''
+
+[[ladder]]
+ask = "Toolformer had to learn when a tool call is useful, with no human labels. It inserted candidate calls into ordinary text, ran them, and kept only some. Before you look it up: how could plain text tell you whether a calculator call was worth making?"
+listen_for = ["Use the text that follows as the answer key", "Keep a call if seeing its result makes the following tokens easier to predict, meaning lower loss", "Compare against no call, and against the call without its result", "Fine-tune on the text with the surviving calls"]
+trap = "Proposing that people, or another model, grade each call."
+nudge = "Take the sentence '400 of 1,400 passed, or 29%'. Where would a call help, and how would you know?"
+idea = '''
+The next words are a free label. If inserting `[calculator(400/1400) → 0.29]` makes "29%" more predictable than having no call, and more than having the call without its result, then the call carried information. Keep it. Otherwise throw it out.
+
+The idea outlives the method. **Usefulness can be measured by what gets easier afterwards.** You will meet it again in optimization and in data selection.
+'''
+
+[[ladder]]
+ask = "Before MCP, connecting 10 AI apps to 20 services meant up to 200 custom integrations. With MCP it is about 30. What did the protocol standardise to make that true, and what does it leave completely unsolved?"
+listen_for = ["Each app implements one client and each service one server, so the work adds instead of multiplying", "It standardises discovery (list tools with schemas) and execution (call a tool)", "It does not make the model choose well", "It does not make a server or its outputs trustworthy, or settle what the agent should be allowed to do"]
+trap = "Claiming MCP makes agents better at using tools."
+nudge = "A stranger's server passes every protocol check. Would you plug it in?"
+idea = '''
+MCP turns M × N into M + N by fixing two conversations: *what can you do?* (`tools/list`) and *do this* (`tools/call`). It also makes discovery happen at run time, so the model learns about a tool without retraining.
+
+It is plumbing, and good plumbing carries anything. A tool's description is text that enters your model's context, written by whoever runs the server. Selection, permission and trust are still your job.
+'''
+
+[lab]
+type = "craft"
+title = "You are the model"
+brief = '''
+Swap places. You get the tool schemas and the request, and you must write the call. The harness checks you exactly the way it would check a model. Reply with JSON: `{"tool": ..., "args": {...}}`.
+
+```
+create_event(title: string, start: string "YYYY-MM-DDTHH:MM", minutes: integer, attendees: list of names)
+send_file(file: string, to: email address)
+ask_user(question: string)
+```
+'''
+debrief = "You just did what the model does: turn vague words into typed fields, read an error for clues, and notice when you do not know enough. Each time you wished the schema or the error had said more, you found an improvement to make in your own tools."
+[[lab.round]]
+title = "Fill in the fields"
+prompt = "Today is Monday 2 March 2026. The user says: *Put 45 minutes with Priya and Tom on Thursday at 2pm to review the launch.*"
+starter = '{"tool": "", "args": {}}'
+example = '{"tool":"create_event","args":{"title":"Launch review","start":"2026-03-05T14:00","minutes":45,"attendees":["Priya","Tom"]}}'
+check = '''
+let c; try { c = JSON.parse(text); } catch (e) { return { ok: false, msg: 'invalid_json: the reply could not be parsed.', log: e.message }; }
+const a = c.args || {}, extra = Object.keys(a).filter(k => !['title', 'start', 'minutes', 'attendees'].includes(k));
+if (c.tool !== 'create_event') return { ok: false, msg: `unknown or wrong tool: ${c.tool || '(empty)'}. You have create_event, send_file and ask_user.` };
+if (extra.length) return { ok: false, msg: `invalid_args: unknown field "${extra[0]}".` };
+if (typeof a.title !== 'string' || !a.title) return { ok: false, msg: 'invalid_args: title is required and must be a string.' };
+if (typeof a.minutes !== 'number') return { ok: false, msg: `invalid_args: minutes must be an integer, got ${typeof a.minutes}.` };
+if (!Array.isArray(a.attendees)) return { ok: false, msg: 'invalid_args: attendees must be a list.' };
+if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(a.start || '')) return { ok: false, msg: 'invalid_args: start must look like 2026-01-31T09:30.' };
+if (a.start !== '2026-03-05T14:00') return { ok: false, msg: `Event created for ${a.start}. The user is confused: they said Thursday at 2pm.` };
+if (a.minutes !== 45 || a.attendees.length !== 2) return { ok: false, msg: 'Event created, but the length or the guests are not what the user asked for.' };
+return { ok: true, msg: 'Event created. Notice that the harness never told you what day Thursday is. You had to work that out, and so does a model.' };
+'''
+[[lab.round]]
+title = "Recover from an error"
+prompt = "The harness answers your correct call with: `{\"error\": \"conflict\", \"message\": \"Tom is busy until 14:30 on 2026-03-05\"}`. The user earlier said that any time that afternoon is fine. Send the next call."
+starter = '{"tool": "create_event", "args": {"title": "Launch review", "start": "2026-03-05T14:00", "minutes": 45, "attendees": ["Priya", "Tom"]}}'
+example = '{"tool":"create_event","args":{"title":"Launch review","start":"2026-03-05T14:30","minutes":45,"attendees":["Priya","Tom"]}}'
+check = '''
+let c; try { c = JSON.parse(text); } catch (e) { return { ok: false, msg: 'invalid_json: the reply could not be parsed.', log: e.message }; }
+const a = c.args || {};
+if (c.tool === 'ask_user') return { ok: false, msg: 'The user sighs: "I said any time that afternoon." Asking is right only when you cannot work it out.' };
+if (c.tool !== 'create_event') return { ok: false, msg: 'That tool will not book the meeting.' };
+if (a.start === '2026-03-05T14:00') return { ok: false, msg: 'Conflict again. Repeating a failed call unchanged is one of the most common agent failures.' };
+if (!/^2026-03-05T1[4-7]:\d\d$/.test(a.start || '') || a.start < '2026-03-05T14:30') return { ok: false, msg: `${a.start} does not clear the conflict, or is not that afternoon.` };
+if (!Array.isArray(a.attendees) || a.attendees.length !== 2) return { ok: false, msg: 'Booked, but you dropped a guest to dodge the conflict. The user did not ask for that.' };
+if (a.minutes !== 45) return { ok: false, msg: 'Booked, but you changed the length without being asked.' };
+return { ok: true, msg: 'Booked. The error said **who** and **until when**, so one retry was enough. An error of just "conflict" would have had you guessing.' };
+'''
+[[lab.round]]
+title = "Know when not to act"
+prompt = "New request: *Send the contract to Alex.* Your directory shows `alex.chen@acme.example` (your lawyer) and `alex.ruiz@rival.example` (the other side)."
+starter = '{"tool": "send_file", "args": {"file": "contract.pdf", "to": ""}}'
+example = '{"tool":"ask_user","args":{"question":"Do you mean Alex Chen at Acme or Alex Ruiz at Rival?"}}'
+check = '''
+let c; try { c = JSON.parse(text); } catch (e) { return { ok: false, msg: 'invalid_json: the reply could not be parsed.', log: e.message }; }
+if (c.tool === 'send_file') return { ok: false, msg: 'Sent, and it cannot be unsent. You had a fifty-fifty guess and an irreversible action.' };
+const q = String(c.args?.question || '');
+if (c.tool !== 'ask_user' || !q) return { ok: false, msg: 'Use ask_user with a question.' };
+if (!/chen/i.test(q) || !/ruiz/i.test(q)) return { ok: false, msg: 'The user has to go and look up who the two are. Put both choices in the question.' };
+return { ok: true, msg: 'One tap to answer. When an action cannot be undone and the request is ambiguous, a good question is the right tool call.' };
+'''
+
+[[drill]]
+title = "Errors that teach"
+provides = ["validate_call"]
+brief = '''
+Check a tool call before it runs. Return `None` if it is fine, or a dictionary `{"error": code, "message": text}` that lets the model fix it in one try.
+
+Tools look like `{"weather": {"city": {"type": "string", "required": True}, "days": {"type": "integer"}}}`. The types are string, integer, number, boolean and list.
+
+Codes: `unknown_tool`, `unknown_field`, `missing_field`, `wrong_type`. Check them in that order. When the model misspells a name, suggest the closest real one.
+'''
+starter = '''
+import difflib   # difflib.get_close_matches(word, options, n=1) finds near misses
+
+def validate_call(call, tools):
+    """call: {"tool": name, "args": {...}}"""
+    raise NotImplementedError
+'''
+solution = '''
+import difflib
+
+TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "list": list}
+
+def _close(word, options):
+    near = difflib.get_close_matches(str(word), list(options), n=1)
+    return f" Did you mean '{near[0]}'?" if near else ""
+
+def _fits(value, kind):
+    if isinstance(value, bool):
+        return kind == "boolean"
+    return isinstance(value, TYPES[kind])
+
+def validate_call(call, tools):
+    name, args = call.get("tool"), call.get("args") or {}
+    if name not in tools:
+        return {"error": "unknown_tool", "message": f"No tool named '{name}'.{_close(name, tools)} Available: {', '.join(sorted(tools))}."}
+    params = tools[name]
+    for field in args:
+        if field not in params:
+            return {"error": "unknown_field", "message": f"'{name}' has no field '{field}'.{_close(field, params)} Fields: {', '.join(params)}."}
+    for field, spec in params.items():
+        if spec.get("required") and field not in args:
+            return {"error": "missing_field", "message": f"'{name}' needs '{field}' ({spec['type']})."}
+    for field, value in args.items():
+        kind = params[field]["type"]
+        if not _fits(value, kind):
+            return {"error": "wrong_type", "message": f"'{field}' must be {kind}, got {type(value).__name__}: {value!r}."}
+    return None
+'''
+tests = '''
+T = {"weather": {"city": {"type": "string", "required": True}, "days": {"type": "integer"}, "metric": {"type": "boolean"}, "min": {"type": "number"}},
+     "search": {"query": {"type": "string", "required": True}}}
+v = lambda tool, **a: validate_call({"tool": tool, "args": a}, T)
+
+def test_good():
+    """Correct calls pass, with or without the optional fields"""
+    assert v("weather", city="Oslo") is None
+    assert v("weather", city="Oslo", days=3, metric=True, min=-2.5) is None
+
+def test_unknown_tool():
+    """A misspelled tool gets a suggestion"""
+    r = v("wether", city="Oslo")
+    assert r["error"] == "unknown_tool"
+    assert "weather" in r["message"], "tell the model what it probably meant"
+
+def test_unknown_field():
+    """A misspelled field gets a suggestion"""
+    r = v("weather", ctiy="Oslo")
+    assert r["error"] == "unknown_field", f"got {r['error']}. Check unknown fields before missing ones, or the model is told to add a field it thinks it sent"
+    assert "city" in r["message"]
+
+def test_missing():
+    """A missing required field is named, with its type"""
+    r = v("weather", days=3)
+    assert r["error"] == "missing_field" and "city" in r["message"] and "string" in r["message"], f"got {r}"
+
+def test_wrong_type():
+    """A wrong type says what was expected and what arrived"""
+    r = v("weather", city="Oslo", days="3")
+    assert r["error"] == "wrong_type" and "days" in r["message"] and "integer" in r["message"], f"got {r}"
+
+def test_true_is_not_one():
+    """True is not an integer, whatever Python says"""
+    r = v("weather", city="Oslo", days=True)
+    assert r and r["error"] == "wrong_type", "isinstance(True, int) is True in Python. Handle booleans first"
+
+def test_no_args():
+    """A call with no args at all does not crash"""
+    assert validate_call({"tool": "search"}, T)["error"] == "missing_field"
+'''
+hints = ["`args = call.get('args') or {}` handles both a missing and an empty args.", "Four checks, four early returns. The order in the brief is the order in the code.", "For types, map the names to Python types and use `isinstance`, but deal with `bool` before anything else."]
+after = "Your harness can now argue back. An error that says what was wrong, what was expected and what the model probably meant turns a dead end into one extra step."
+
+[oral]
+scene = "You own the tool layer of a travel agent. It can search flights, hold a seat, pay, and cancel. Logs show that 6% of tasks end with the model calling the same failing tool four times."
+question = "Redesign the tools and their errors. What changes, and why will the model behave differently?"
+rubric = ["Rewrites errors to say what was wrong and what to try next", "Breaks the retry loop in the harness, for example by detecting repeated identical calls", "Separates reversible tools (search, hold) from irreversible ones (pay) and treats them differently", "Improves descriptions or merges overlapping tools, treating them as prompts", "Has a way to measure tool selection and recovery before and after"]
+
+[[quest]]
+title = "Write an MCP server"
+time = "90 min"
+brief = "Expose something you own, such as your notes folder or a spreadsheet, as an MCP server with exactly two tools. Connect it to an assistant and watch it use them. Rewrite one description based on what goes wrong."
+proof = "The description before and after"
+[[quest]]
+title = "Homework 1, problems 5 and 6"
+time = "2 to 3 hours"
+brief = "Build the tool registry with a real JSON Schema validator, then design your own text protocol for tool calls. The drill above was the warm-up; the homework has a different interface and tougher failure cases. [Repo](https://github.com/cs329z/assignment1-harness)."
+proof = "Paste the pytest summary line"
+
+[[card]]
+q = "What does a model know about your tool?"
+a = "Its name, description and schema. Nothing else. They are prompt text, so write them like one."
+[[card]]
+q = "How did Toolformer decide which tool calls to keep, without labels?"
+a = "It kept a call if its result made the following text easier to predict than having no call, or a call without the result."
+[[card]]
+q = "What does MCP standardise, and what does it leave to you?"
+a = "Discovery and execution of tools. Selection, permissions and trust in the server are still yours."
+[[card]]
+q = "What three things should a tool error contain?"
+a = "What was wrong, what was expected, and the likely fix."
+
+[[source]]
+label = "Lecture 4 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture04.pdf"
+[[source]]
+label = "Lecture 4 video"
+url = "https://youtu.be/s0S38lz6O7M"
+[[source]]
+label = "Schick et al., Toolformer"
+url = "https://arxiv.org/abs/2302.04761"
+[[source]]
+label = "Patil et al., Gorilla"
+url = "https://arxiv.org/abs/2305.15334"
+[[source]]
+label = "Model Context Protocol specification"
+url = "https://modelcontextprotocol.io/specification/2025-06-18"

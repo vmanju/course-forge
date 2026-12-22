@@ -1,0 +1,199 @@
+title = "Optimization: prompts and weights"
+part = "Tail"
+from = "Lecture 9"
+minutes = 60
+promise = "Decide what to tune, prompts or weights, and explain how each method turns failures into progress."
+
+[predict]
+setup = "Researchers tested instructions on grade-school maths with one PaLM 2 model. **Let's think step by step** scored 71.8%. **Let's solve the problem together** scored 60.5%. Then they tried a blend of the two: **Let's work together to solve this problem step by step.**"
+question = "What did the blend score?"
+kind = "choice"
+options = ["About 75%, better than both", "About 72%, like the better one", "About 66%, in between", "About 49%, worse than both"]
+answer = 3
+reveal = '''
+**49.4%**, in the OPRO paper (Yang et al.). To a person the three sentences mean nearly the same thing. To the model they are different programs.
+
+If you cannot predict which of three polite sentences wins, you cannot tune prompts by taste. You need a metric and a search. Newer models are less touchy than this one was, but the lesson holds for anything complicated: measure, do not guess.
+'''
+
+[[ladder]]
+ask = "Your team wants to 'optimize the agent' next sprint. They have a working prototype, five demo examples, and strong opinions. What do they need before any optimizer can help them, and what happens if they run one anyway?"
+listen_for = ["A metric that captures what they want", "Enough representative examples, split so that some are held out", "Without them, the optimizer fits the five demos or exploits the metric", "The metric is the specification: optimizing sharpens whatever it says"]
+trap = "Discussing which optimizer to choose."
+nudge = "An optimizer does exactly what you measure. What are you measuring?"
+idea = '''
+An optimizer is a very literal employee. Give it five examples and it learns five examples. Give it a metric with a hole and it climbs through the hole. The slide puts it well: optimization lets you state intent **through data and evals**, which means you must have some.
+
+So the first sprint is the evaluation, and it often makes the second one unnecessary. Reading 50 failures tends to show two bugs that no optimizer was needed for.
+'''
+
+[[ladder]]
+ask = "GEPA evolves prompts. It runs a prompt, has a model reflect on what went wrong, writes a variation, and repeats. When choosing which prompt to build on next, it does not simply take the one with the best average. It keeps every prompt that is the best at something. Why might building on a worse-on-average prompt get you further?"
+listen_for = ["The best-average prompt may be a local optimum", "A prompt that alone solves certain cases holds an insight the leader lacks", "Keeping a varied set (a Pareto frontier) preserves those insights to combine later", "Reading failures in words carries more information than a single score"]
+trap = "Saying it is just for randomness or exploration in general."
+nudge = "Prompt A averages 70%. Prompt B averages 55% but solves two tasks nobody else can. What does B know?"
+idea = '''
+Averages hide **what** a prompt can do. If B alone solves tasks 7 and 9, there is a sentence in B that matters, and dropping B throws it away. Keeping the frontier, meaning everything that is best at something, holds on to all the pieces until a child can combine them.
+
+The other half is reflection. Reinforcement learning hears "0.4". GEPA reads the transcript and writes "the query dropped the year". One sentence like that is worth many scalar rewards, which is why it needs far fewer runs.
+'''
+
+[[ladder]]
+ask = "You want a small, cheap model to do an agent task that a big model does well. Option 1: collect the big model's successful runs and train the small one to imitate them. Option 2: let the small one try, and reward success. Option 3: let the small one try, and have the big one comment on every token. What is each one's weakness, and what does option 3 fix?"
+listen_for = ["Imitation (SFT) only shows the teacher's states, so the student is lost after its own mistakes", "RL learns from the student's own states but gets one sparse reward per long run", "On-policy distillation gives dense feedback on the states the student actually visits", "Option 3 needs a teacher whose token probabilities you can read"]
+trap = "Ranking them without saying which states the feedback covers."
+nudge = "Learning chess three ways: watching a grandmaster, being told only who won, or having your own game annotated."
+idea = '''
+Ask two questions of any method: **whose mistakes** does it cover, and **how much** does each run teach?
+
+SFT gives dense feedback on the teacher's games, and the student has never seen what to do after a blunder. RL gives feedback on its own games, but only "you lost". **On-policy distillation** annotates every move of the student's own game. That is why it was more efficient in the results shown in class. Its price is access to a good teacher's probabilities.
+'''
+
+[lab]
+type = "explore"
+title = "What a group of eight teaches"
+brief = "GRPO runs the same prompt several times and scores each run **relative to its group**: subtract the group's average reward and divide by the spread. Runs above average are reinforced and runs below are discouraged. Choose how many in the group succeed."
+debrief = "When every run gets the same reward, there is nothing to compare and the update is zero. A task the model always solves, or never solves, burns compute and teaches nothing. That is why DAPO keeps sampling until it finds mixed groups, and why the next modules care so much about task difficulty."
+compute = '''
+const c = Math.min(p.c, p.g), m = c / p.g, sd = Math.sqrt(m * (1 - m)), up = sd ? (1 - m) / sd : 0, dn = sd ? -m / sd : 0, x = [], y = [];
+for (let i = 0; i <= p.g; i++) { x.push(i); const q = i / p.g; y.push(2 * Math.sqrt(q * (1 - q))); }
+const sig = 2 * sd;
+return { c, up, dn, sig, stats: [['push on each success', up.toFixed(2)], ['push on each failure', dn.toFixed(2)], ['learning signal', Math.round(sig * 100) + '%']], bars: Array.from({ length: p.g }, (_, i) => ['run ' + (i + 1) + (i < c ? ' succeeded' : ' failed'), Math.abs(i < c ? up : dn) / 4, (i < c ? '+' : '') + (i < c ? up : dn).toFixed(2), i < c ? 1 : 2]), line: { xlab: 'Successes in the group', y: 'Learning signal', x, max: 1, fmt: '%', mark: c, series: [['Signal', y]] }, say: 'The signal here is the total size of the push in the group, as a share of the most it could be.' };
+'''
+[[lab.param]]
+id = "g"
+label = "Runs in the group"
+min = 2
+max = 16
+step = 1
+value = 8
+[[lab.param]]
+id = "c"
+label = "How many succeed"
+min = 0
+max = 16
+step = 1
+value = 4
+[[lab.goal]]
+text = "Make the agent learn nothing from a group where every run succeeds."
+check = "r.c===p.g && r.sig===0"
+[[lab.goal]]
+text = "Make one success count for more than 2.5, so a single lucky run dominates the update."
+check = "r.c===1 && r.up>2.5"
+[[lab.goal]]
+text = "Make a rare failure sting: push each failure below -2.5."
+check = "r.dn<-2.5"
+
+[[drill]]
+title = "Pick the parents"
+provides = ["pareto_parents"]
+brief = '''
+Write GEPA's selection step. You get `{candidate: [score on task 1, score on task 2, ...]}`.
+
+First, for each task, find every candidate that ties for the best score on it. Collect those candidates. Second, remove any that is **dominated**: another collected candidate is at least as good on every task and strictly better on one. Third, weight each survivor by the number of tasks it is best on, and scale the weights to add up to 1.
+
+Return `{candidate: weight}`.
+'''
+starter = '''
+def pareto_parents(scores):
+    raise NotImplementedError
+'''
+solution = '''
+def _dominates(a, b):
+    return all(x >= y for x, y in zip(a, b)) and any(x > y for x, y in zip(a, b))
+
+def pareto_parents(scores):
+    n = len(next(iter(scores.values())))
+    wins = {}
+    for t in range(n):
+        best = max(s[t] for s in scores.values())
+        for name, s in scores.items():
+            if s[t] == best:
+                wins[name] = wins.get(name, 0) + 1
+    keep = {c: w for c, w in wins.items() if not any(_dominates(scores[o], scores[c]) for o in wins if o != c)}
+    total = sum(keep.values())
+    return {c: w / total for c, w in keep.items()}
+'''
+tests = '''
+def test_specialist_survives():
+    """A prompt with a poor average survives if it is best at something"""
+    r = pareto_parents({"leader": [0.9, 0.9, 0.8, 0.1], "odd": [0.1, 0.1, 0.1, 0.9]})
+    assert set(r) == {"leader", "odd"}, f"got {set(r)}"
+
+def test_weights():
+    """Weights follow the number of tasks won"""
+    r = pareto_parents({"leader": [0.9, 0.9, 0.8, 0.1], "odd": [0.1, 0.1, 0.1, 0.9]})
+    assert abs(r["leader"] - 0.75) < 1e-9 and abs(r["odd"] - 0.25) < 1e-9, f"leader wins 3 of 4 tasks. Got {r}"
+
+def test_jack_of_all_trades():
+    """A decent all-rounder that is best at nothing is dropped"""
+    r = pareto_parents({"a": [1, 0], "b": [0, 1], "mid": [0.8, 0.8]})
+    assert "mid" not in r, "mid has the best average, but it ties for best on no task"
+
+def test_dominated():
+    """A tie for best does not save a prompt that is beaten everywhere else"""
+    r = pareto_parents({"a": [1, 0.9], "b": [1, 0.2]})
+    assert r == {"a": 1.0}, f"b ties on task 1, but a is better on task 2. Got {r}"
+
+def test_twins():
+    """Two identical candidates do not eliminate each other"""
+    assert set(pareto_parents({"a": [1, 0], "b": [1, 0]})) == {"a", "b"}
+
+def test_sums_to_one():
+    """The weights add up to 1"""
+    r = pareto_parents({"a": [1, 0, 0.5], "b": [0, 1, 0.5], "c": [0, 0, 0.4]})
+    assert abs(sum(r.values()) - 1) < 1e-9
+'''
+hints = ["Count wins first: for every task, find the best score, then give a point to everyone who matches it.", "Dominated means `all(>=)` and `any(>)`. Without the `any`, twins wipe each other out.", "Divide by the total number of points among the survivors, not by the number of tasks."]
+after = "The all-rounder with the best average was thrown out, and that was on purpose. It taught nothing the specialists did not already know."
+
+[oral]
+scene = "Your support agent runs on a hosted frontier model at 40 cents per ticket. Quality is good. Finance wants 5 cents. You have 20,000 past tickets, 600 of them graded by experts."
+question = "Lay out your plan: what do you optimise first, with which method, and when would you move from prompts to weights?"
+rubric = ["Starts from an evaluation built on the graded tickets, with a held-out part", "Tries cheaper steps first, such as a smaller model with an optimised prompt", "States when weights make sense: prompt optimisation stalls, a good teacher exists, volume pays for it", "Picks a training method and names its weakness", "Watches for metric gaming or regressions after the change"]
+
+[[quest]]
+title = "Beat your own prompt"
+time = "2 hours"
+brief = "Take a prompt you are proud of. Build 30 examples with a pass-or-fail check, and set 10 aside. Improve the prompt by hand using only the 20. Then try an optimizer such as GEPA in DSPy. Compare on the 10."
+proof = "Hand-tuned score, optimizer score"
+[[quest]]
+title = "Be the reflector"
+time = "30 min"
+brief = "Take five failures from any agent. For each, write one sentence a prompt could contain that would have prevented it. Merge the five into two. You have just done one round of GEPA by hand."
+proof = "Your two sentences"
+
+[[card]]
+q = "What must exist before optimization can help?"
+a = "A metric that captures your intent, and representative examples with some held out."
+[[card]]
+q = "Why does GEPA keep prompts with a poor average?"
+a = "Each one is best on some task, so it holds an insight the leader lacks. Keeping the Pareto frontier lets later prompts combine them."
+[[card]]
+q = "SFT, RL and on-policy distillation: whose states, and how dense is the feedback?"
+a = "SFT: teacher's states, dense. RL: student's states, one sparse reward. On-policy distillation: student's states, dense."
+[[card]]
+q = "What does GRPO learn from a group where every run succeeds?"
+a = "Nothing. Advantages are relative to the group, so equal rewards give zero."
+[[card]]
+q = "Name one reason for tuning prompts and one for tuning weights."
+a = "Prompts: no weight access, few examples, fast iteration. Weights: prompt tuning stalled, a good teacher exists, or the prompt has become too long."
+
+[[source]]
+label = "Lecture 9 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture09.pdf"
+[[source]]
+label = "Lecture 9 video"
+url = "https://youtu.be/e_m99aR7_3Q"
+[[source]]
+label = "Agrawal et al., GEPA"
+url = "https://arxiv.org/abs/2507.19457"
+[[source]]
+label = "Opsahl-Ong et al., MIPRO"
+url = "https://arxiv.org/abs/2406.11695"
+[[source]]
+label = "Shao et al., DeepSeekMath (GRPO)"
+url = "https://arxiv.org/abs/2402.03300"
+[[source]]
+label = "Yang et al., Large Language Models as Optimizers"
+url = "https://arxiv.org/abs/2309.03409"

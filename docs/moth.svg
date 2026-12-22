@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 14 584 442" role="group" aria-label="The Moth, an agent in 17 parts"><style>svg{background:#1b2a7d}.b{fill:var(--c,#fff);stroke:#14161f;stroke-width:2;stroke-linejoin:round}.d{fill:none;stroke:#14161f;stroke-width:1.4}</style>
+<g style="--c:#ffffff" data-part="multi"  data-n="-104,30"><g class="b"><path d="M256 184 70 96 48 150 96 226 254 214Z"/><path d="M344 184 530 96 552 150 504 226 346 214Z"/></g><path class="d" d="M250 192 84 116M250 200 74 150M252 208 98 200M350 192 516 116M350 200 526 150M348 208 502 200"/></g>
+<g style="--c:#ffd21f" data-part="proactive"  data-n="-251,-4"><g class="b"><path d="M60 62 26 86 44 150 48 150 70 96 66 92Z"/><path d="M540 62 574 86 556 150 552 150 530 96 534 92Z"/></g></g>
+<g style="--c:#ff6b5c" data-part="safety"  data-n="-140,4"><g class="b"><path d="M264 170 60 60 66 92 256 183Z"/><path d="M336 170 540 60 534 92 344 183Z"/></g></g>
+<g style="--c:#a9c4ff" data-part="data"  data-n="-96,0"><g class="b"><path d="M254 218 150 228 168 318 262 246Z"/><path d="M346 218 450 228 432 318 338 246Z"/></g><path class="d" d="M248 226 160 280M352 226 440 280"/></g>
+<g style="--c:#ffffff" data-part="select"  data-n="-178,0"><g class="b"><path d="M146 228 98 232 90 290 128 350 164 320Z"/><path d="M454 228 502 232 510 290 472 350 436 320Z"/></g><path class="d" d="M140 240 124 336M460 240 476 336"/></g>
+<g style="--c:#ffd21f" data-part="judge"  data-n="-172,0"><g class="b"><circle cx="128" cy="164" r="24"/><circle cx="472" cy="164" r="24"/></g><path class="d" d="M116 176a17 17 0 0 0 24 0M460 176a17 17 0 0 0 24 0"/></g>
+<g style="--c:#ff6b5c" data-part="tools"  data-n="-70,-8"><g class="b"><path d="M262 178 222 142 226 104 236 106 235 136 272 168Z"/><path d="M338 178 378 142 374 104 364 106 365 136 328 168Z"/></g></g>
+<g style="--c:#ffffff" data-part="rag"  data-n="-68,-16"><g class="b"><path d="M288 104C272 62 240 34 192 26 212 54 248 72 280 108Z"/><path d="M312 104C328 62 360 34 408 26 388 54 352 72 320 108Z"/></g><path class="d" d="M280 96 206 36M320 96 394 36"/></g>
+<g style="--c:#ffd21f" data-part="coding"  data-n="0,-6"><path class="b" d="M290 100 290 52 300 34 310 52 310 100Z"/><path class="d" d="M300 36V64"/></g>
+<g style="--c:#a9c4ff" data-part="anatomy"  data-n="0,-34"><path class="b" d="M258 168 300 146 342 168 350 230 300 258 250 230Z"/></g>
+<g style="--c:#ffffff" data-part="llm"  data-n="0,8"><path class="b" d="M266 150 274 112 300 98 326 112 334 150 300 142Z"/></g>
+<g style="--c:#ff6b5c" data-part="evals"  data-n="-33,0"><g class="b"><ellipse cx="267" cy="124" rx="13" ry="16"/><ellipse cx="333" cy="124" rx="13" ry="16"/></g></g>
+<g style="--c:#ff6b5c" data-part="patterns" ><circle class="b" cx="300" cy="208" r="23"/></g>
+<g style="--c:#ffffff" data-part="frameworks" ><path class="b" d="M260 246 300 266 340 246 336 294 264 294Z"/></g>
+<g style="--c:#a9c4ff" data-part="memory" ><path class="b" d="M265 300 335 300 326 348 274 348Z"/><path class="d" d="M270 316h60M272 332h56"/></g>
+<g style="--c:#ffd21f" data-part="optimize"  data-n="0,-6"><path class="b" d="M276 354 324 354 300 406Z"/></g>
+<g style="--c:#ffffff" data-part="capstone"  data-n="0,8"><path class="b" d="M296 404h8v16h126l18 32H152l18-32h126Z"/></g>
+</svg>

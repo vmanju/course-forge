@@ -1,0 +1,235 @@
+title = "Many agents, or one good one"
+part = "Upper wings"
+from = "Lecture 8"
+minutes = 55
+promise = "Argue for or against a second agent with numbers, and stop agents treading on each other."
+
+[predict]
+setup = "A job takes one agent 100 minutes. **60%** of it can be split up freely. The rest must be done in order by one agent. You assign **4 agents**, and coordination is free."
+question = "How many times faster does the job finish?"
+kind = "number"
+unit = "times"
+answer = 1.82
+tolerance = 0.2
+reveal = '''
+40 minutes cannot be split. The other 60 become 15. That is 55 minutes, so **1.8 times** faster, for up to four times the tokens. With a thousand agents you would still wait 40 minutes: 2.5 times is the ceiling.
+
+And coordination is never free. Now add messages, waiting, duplicated work and mistakes passed along, and it becomes clear why one agent often wins.
+'''
+
+[[ladder]]
+ask = "A colleague proposes a planner agent, a coder agent, a reviewer agent and a manager agent, 'like a real team'. The current single agent solves 70% of tasks. What would you ask before building it, and what would convince you?"
+listen_for = ["What specific bottleneck of the single agent does each new agent remove?", "Are the subtasks separable, or tightly tied to shared state?", "Compare at equal token cost, not just on success rate", "Roles copied from human organisations are not a reason in themselves"]
+trap = "Debating which roles to include."
+nudge = "Humans split up work partly because one person cannot hold it all. Does the model have that problem?"
+idea = '''
+Human teams exist because people have limited hours and different skills. Copies of the same model have the same skills. What a second agent can really add is **parallel time**, a **separate context**, or an **independent check**. If you cannot say which one you are buying, you are buying overhead.
+
+The course's recommendation: start with a strong single agent, add another for a stated purpose, and measure whether it beats giving the first agent the same extra tokens.
+'''
+
+[[ladder]]
+ask = "Two ways for agent A to involve agent B: a handoff, where B takes over the conversation, or agent-as-tool, where A calls B and gets a result back. A customer is chatting about a broken order, and it becomes a tax question. Which would you use, and what is lost in each?"
+listen_for = ["Handoff transfers control: B talks to the user directly and A is out", "Agent-as-tool keeps A in control, with B returning a result", "A handoff can lose context, and who returns to the original issue is unclear", "Agent-as-tool squeezes everything through a summary, and A may misrepresent B"]
+trap = "Describing them as the same thing with different names."
+nudge = "After the tax answer, who remembers the broken order?"
+idea = '''
+Ask who owns the conversation afterwards. With **agent-as-tool**, A still does, so it can answer the tax question and come back to the broken order. The price is that B sees only what A tells it, and the user sees only what A passes on.
+
+With a **handoff**, the specialist hears the customer directly, which suits a long specialised exchange. The price is that the original thread is now nobody's, unless you hand that over too. Most multi-agent failures live in these seams: information that one agent had and another needed.
+'''
+
+[[ladder]]
+ask = "You run five agents on one code repository to work through 30 failing tests. An hour later two have fixed the same test in different ways, one has overwritten another's file, and three are waiting for each other. They are all good coders. What was missing, and what are the smallest pieces of infrastructure that fix each problem?"
+listen_for = ["A shared ledger where tasks are claimed, so work is not duplicated", "Separate workspaces such as git worktrees, with merging, so nobody overwrites", "Dependencies written down, so agents know what is ready", "Leases or timeouts, so a dead agent's task is released"]
+trap = "Asking the agents to communicate more."
+nudge = "Which of these would better chat have fixed?"
+idea = '''
+Coordination is not conversation. Agents told to "talk to each other" send polite messages and collide anyway. What works is what works for people: **claim** a ticket, work on a **branch**, **merge** through tests, and let a claim **expire** if its owner disappears.
+
+In the lecture's case study, a swarm of agents built a C compiler with little more than a folder of task files synchronised through git. The strong tests did the managing.
+'''
+
+[lab]
+type = "explore"
+title = "How many is too many?"
+brief = "One job, a growing team. Choose how the agents are organised, how much of the job can be split, and what each line of communication costs. The model is deliberately simple; look at the shapes of the curves."
+debrief = "Every curve has a best team size, and it is smaller than people expect. Swarm links grow with the square of the team, so the curve turns around quickly. Independent agents stay fast but nobody catches a mistake. This is a toy model, but its lesson matches the scaling study from class: the right architecture depends on the task."
+compute = '''
+const L = { Independent: n => 0, Orchestrator: n => n > 1 ? n : 0, Swarm: n => n * (n - 1) / 2 }[p.org], miss = { Independent: 1, Orchestrator: .35, Swarm: .6 }[p.org];
+const time = n => (1 - p.f) + p.f / n + p.c * L(n), ok = n => n === 1 ? .92 : (1 - .08 * miss) ** n, x = [...Array(12)].map((_, i) => i + 1), sp = x.map(n => 1 / time(n)), best = x[sp.indexOf(Math.max(...sp))];
+return { sp: 1 / time(p.n), ok: ok(p.n), best, stats: [['speed-up', (1 / time(p.n)).toFixed(2) + '×'], ['nothing goes wrong', Math.round(ok(p.n) * 100) + '%'], ['fastest team size', best], ['lines of communication', L(p.n)]], line: { xlab: 'Agents', y: 'Speed-up', x, mark: p.n, series: [['Speed-up', sp]] } };
+'''
+[[lab.param]]
+id = "org"
+label = "Organisation"
+kind = "choice"
+options = ["Independent", "Orchestrator", "Swarm"]
+value = "Orchestrator"
+[[lab.param]]
+id = "n"
+label = "Agents"
+min = 1
+max = 12
+step = 1
+value = 4
+[[lab.param]]
+id = "f"
+label = "Share of the job that can be split"
+min = 0
+max = 1
+step = 0.05
+value = 0.6
+[[lab.param]]
+id = "c"
+label = "Cost of each line of communication"
+min = 0
+max = 0.1
+step = 0.005
+value = 0.02
+[[lab.goal]]
+text = "Find a job where at least half the work can be split and a team of 6 or more is still slower than one agent."
+check = "p.f>=0.5 && p.n>=6 && r.sp<1"
+[[lab.goal]]
+text = "Reach a speed-up of 3 or more with communication that is not free, while keeping 'nothing goes wrong' at 80% or better."
+check = "r.sp>=3 && r.ok>=0.8 && p.c>0"
+
+[[drill]]
+title = "The task ledger"
+provides = ["Ledger"]
+brief = '''
+Build the board that stops agents colliding. Tasks are `{name: [names it depends on]}`.
+
+`claim(agent, now)` gives the agent the first task, in the original order, that is not done, whose dependencies are all done, and that nobody else holds. It returns the name, or `None`. A claim lasts `lease` time units, and after that anyone may take the task. An agent that already holds a live claim gets the same task back.
+
+`complete(agent, task, now)` marks it done and returns `True`, but only if that agent still holds a live claim. Otherwise it returns `False`.
+'''
+starter = '''
+class Ledger:
+    def __init__(self, tasks, lease=10):
+        self.tasks = tasks
+        self.lease = lease
+
+    def claim(self, agent, now):
+        raise NotImplementedError
+
+    def complete(self, agent, task, now):
+        raise NotImplementedError
+'''
+solution = '''
+class Ledger:
+    def __init__(self, tasks, lease=10):
+        self.tasks = tasks
+        self.lease = lease
+        self.done = set()
+        self.held = {}      # task -> (agent, time the claim expires)
+
+    def _holder(self, task, now):
+        agent, until = self.held.get(task, (None, 0))
+        return agent if now < until else None
+
+    def claim(self, agent, now):
+        for task in self.tasks:
+            if task not in self.done and self._holder(task, now) == agent:
+                return task
+        for task, needs in self.tasks.items():
+            if task in self.done or self._holder(task, now) is not None:
+                continue
+            if all(n in self.done for n in needs):
+                self.held[task] = (agent, now + self.lease)
+                return task
+        return None
+
+    def complete(self, agent, task, now):
+        if task in self.done or self._holder(task, now) != agent:
+            return False
+        self.done.add(task)
+        return True
+'''
+tests = '''
+def test_no_double_claim():
+    """Two agents never hold the same task"""
+    l = Ledger({"a": [], "b": []})
+    assert (l.claim("x", 0), l.claim("y", 0)) == ("a", "b")
+    assert l.claim("z", 0) is None, "nothing is left, so claim should return None"
+
+def test_dependencies():
+    """A task waits until everything it depends on is done"""
+    l = Ledger({"ship": ["build"], "build": []})
+    assert l.claim("x", 0) == "build", "ship comes first in the list, but it is not ready"
+    assert l.claim("y", 0) is None, "claimed is not the same as done"
+    assert l.complete("x", "build", 1) is True
+    assert l.claim("y", 2) == "ship"
+
+def test_lease_expires():
+    """A dead agent's task goes back on the board"""
+    l = Ledger({"a": []}, lease=10)
+    l.claim("x", 0)
+    assert l.claim("y", 9) is None, "the claim is still live at time 9"
+    assert l.claim("y", 10) == "a", "a lease of 10 taken at 0 has run out at 10"
+
+def test_late_finisher():
+    """An agent whose claim has expired cannot mark the task done"""
+    l = Ledger({"a": []}, lease=10)
+    l.claim("x", 0); l.claim("y", 12)
+    assert l.complete("x", "a", 13) is False, "x lost the claim, and y may be halfway through"
+    assert l.complete("y", "a", 14) is True
+
+def test_same_agent_again():
+    """Asking twice gives the same task, not a second one"""
+    l = Ledger({"a": [], "b": []})
+    assert l.claim("x", 0) == "a" and l.claim("x", 1) == "a"
+
+def test_wrong_agent():
+    """You cannot complete a task you do not hold"""
+    l = Ledger({"a": []})
+    l.claim("x", 0)
+    assert l.complete("y", "a", 1) is False
+'''
+hints = ["Keep a set of finished tasks and a dictionary `task -> (agent, expiry)`.", "Write a helper that answers 'who holds this right now?' and returns None once the lease has run out. Both methods need it.", "In `claim`, first look for a live claim this agent already has. Then look for a free, ready task."]
+after = "It is a ticket board with expiry dates. It replaces a great deal of agent small talk."
+
+[oral]
+scene = "Your company wants a multi-agent system to migrate 400 small services from one framework to another. Leadership has already named it 'the swarm'."
+question = "Design the organisation and coordination. Where would you use many agents, where only one, and how will you know it beats a single agent in a loop?"
+rubric = ["Sees that services are separable and suited to parallel work, while shared decisions or libraries are not", "Settles shared conventions first with one agent or a person", "Specifies isolation, claiming and merging through tests", "Limits error spreading, for example with an independent check or by piloting on a few services", "Compares with a single-agent baseline on cost as well as success"]
+
+[[quest]]
+title = "Two heads, same budget"
+time = "90 min"
+brief = "Take a task your single agent sometimes fails. Run A: one agent with double the token budget. Run B: two agents, writer and reviewer, sharing that same total. Ten tries each."
+proof = "A successes, B successes"
+[[quest]]
+title = "Classify a failure"
+time = "45 min"
+brief = "Read the failure taxonomy in [Why Do Multi-Agent LLM Systems Fail?](https://arxiv.org/abs/2503.13657). Then find a public trace of agents working together, or make one, and label every mistake with it."
+proof = "The most common category"
+
+[[card]]
+q = "What are the only three things a second agent can really add?"
+a = "Parallel time, a separate context, or an independent check. If you cannot name which, you are adding overhead."
+[[card]]
+q = "Handoff or agent-as-tool: who owns the conversation afterwards?"
+a = "Handoff: the new agent. Agent-as-tool: the caller, who gets a result back."
+[[card]]
+q = "60% of a job can be split. What is the maximum speed-up with unlimited agents?"
+a = "2.5 times, because 40% still takes 40% of the time."
+[[card]]
+q = "What small infrastructure stops coding agents colliding?"
+a = "A ledger of claims with leases, separate worktrees, written dependencies, and merging through tests."
+
+[[source]]
+label = "Lecture 8 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture08.pdf"
+[[source]]
+label = "Lecture 8 video"
+url = "https://youtu.be/TlX_ft_PQIM"
+[[source]]
+label = "Cemri et al., Why Do Multi-Agent LLM Systems Fail?"
+url = "https://arxiv.org/abs/2503.13657"
+[[source]]
+label = "Kim et al., Towards a Science of Scaling Agent Systems"
+url = "https://arxiv.org/abs/2512.08296"
+[[source]]
+label = "Wu et al., AutoGen"
+url = "https://arxiv.org/abs/2308.08155"

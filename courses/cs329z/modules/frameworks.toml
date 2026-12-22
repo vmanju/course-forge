@@ -1,0 +1,233 @@
+title = "Frameworks and surviving a crash"
+part = "Upper abdomen"
+from = "Lecture 5"
+minutes = 55
+promise = "Decide what a framework should own, and make an agent that can die at any moment and carry on."
+
+[predict]
+setup = "Your agent's step 3 charges a customer's card. The charge goes through, then the server loses power **before** the agent writes down that step 3 is finished. It restarts and resumes from its log."
+question = "How many times is the customer charged?"
+kind = "choice"
+options = ["Once, because the log lets it resume", "Twice", "Zero, because the charge is rolled back", "It depends on the model"]
+answer = 1
+reveal = '''
+The log says step 2 finished. The agent honestly believes step 3 never happened, so it runs it again. **Twice.**
+
+There is always a gap between doing something and recording that you did it, and no ordering removes it. Record first and a crash means the charge never happens. The way out is to make the second attempt harmless: send a key with the charge, so the payment service recognises the repeat.
+'''
+
+[[ladder]]
+ask = "In DSPy you declare a signature such as `question, context -> answer` and pick a module such as chain-of-thought. You never write the prompt. What do you gain by not writing it, and what do you give up?"
+listen_for = ["It separates what you want (the signature) from how it is prompted (the module)", "An optimizer can then rewrite prompts and examples against a metric", "Changing the model does not mean rewriting prompts by hand", "You give up direct sight of and control over the exact text, so you must be able to inspect it"]
+trap = "Saying it saves typing."
+nudge = "What could a program do to your prompt if the prompt were not hard-coded?"
+idea = '''
+Once the prompt is a **parameter** and not a string in your source, a program can search over it. That is the point: signatures say what, modules say how, optimizers improve the how. It is the same move PyTorch made when it stopped you writing gradients by hand.
+
+The price of every abstraction is distance. When something breaks you need to see the exact tokens that were sent. A framework that hides them from you is a bad trade.
+'''
+
+[[ladder]]
+ask = "Durable systems such as Temporal recover by replaying your workflow code from the start and feeding it the recorded results of steps that already ran. Your workflow contains `if random() < 0.5:` and, elsewhere, a direct model call. Why do both break recovery, and what is the fix?"
+listen_for = ["Replay assumes that the same code with the same history takes the same path", "Randomness, clocks and model calls can differ the second time, so replay diverges from the history", "Put non-deterministic work inside recorded steps (activities) so replay reuses the saved result", "Orchestration code stays deterministic"]
+trap = "Setting the temperature to 0 and calling the model deterministic."
+nudge = "Replay the code in your head. At which line can the second run disagree with the first?"
+idea = '''
+Replay is time travel by re-reading the diary. It works only if the reader makes the same choices each time. A coin flip or a model call can go differently, and now the diary describes a path the code is no longer on.
+
+So draw a line. **Orchestration** is deterministic code: branches, loops, order. **Activities** are everything that touches the world or can vary, and their results are written down once. A model call is an activity, always.
+'''
+
+[[ladder]]
+ask = "The same model is put in three different coding harnesses and gets three different scores. One team concludes: 'Harnesses matter, so we should build our own.' Another concludes: 'Use the simplest one, because models are improving.' What would you want to know before siding with either?"
+listen_for = ["What differs between harnesses: tools, context management, prompts, stopping rules", "Whether the gap is larger than run-to-run noise, and what it costs", "Whether the tasks look like yours", "Harness features can become unnecessary as models improve, so start simple and add what measurements justify"]
+trap = "Picking a side on principle."
+nudge = "What evidence would change each team's mind?"
+idea = '''
+A harness is a set of decisions: which tools, how much output to show, when to compact, when to stop. Compare the extremes from class. mini-SWE-agent has one tool, bash, and a plain list of messages. OpenHands stores every step as an event and rebuilds the context from it.
+
+Neither is right in general. Scaffolding compensates for what a model cannot do **yet**, so it ages. The durable habit is to start with the least that works, add a piece only when your own evaluation asks for it, and check later whether it still earns its keep.
+'''
+
+[lab]
+type = "explore"
+title = "Pull the plug"
+brief = "An agent runs five steps: search, draft, **charge the card**, **send the email**, log. You decide when the power fails and what protections exist. Then it restarts and finishes."
+debrief = "Two different protections for two different problems. The journal saves **work**: finished steps are not repeated. The idempotency key saves the **world**: a repeated step has no second effect. You need both, because the gap between acting and recording never closes."
+compute = '''
+const N = ['search', 'draft', 'charge', 'email', 'log'], runs = [0, 0, 0, 0, 0], c = N.indexOf(p.at);
+for (let i = 0; i <= c; i++) runs[i]++;
+const from = !p.journal ? 0 : p.when === 'before it is recorded' ? c : c + 1;
+for (let i = from; i < 5; i++) runs[i]++;
+const eff = i => p.key ? Math.min(1, runs[i]) : runs[i], charges = eff(2), mails = eff(3), total = runs.reduce((a, b) => a + b, 0);
+return { charges, mails, total, stats: [['card charges', charges], ['emails sent', mails], ['steps run in total', total]], bars: N.map((n, i) => [n, runs[i] / 2, runs[i] === 1 ? 'ran once' : `ran ${runs[i]} times`, (i === 2 || i === 3) && eff(i) > 1 ? 2 : 1]), say: charges > 1 ? 'The customer has been charged twice.' : mails > 1 ? 'The customer got two emails.' : 'The customer saw nothing unusual.' };
+'''
+[[lab.param]]
+id = "at"
+label = "Power fails at step"
+kind = "choice"
+options = ["search", "draft", "charge", "email", "log"]
+value = "draft"
+[[lab.param]]
+id = "when"
+label = "Moment"
+kind = "choice"
+options = ["after it is recorded", "before it is recorded"]
+value = "after it is recorded"
+[[lab.param]]
+id = "journal"
+label = "Keep a journal of finished steps"
+kind = "toggle"
+value = true
+[[lab.param]]
+id = "key"
+label = "Send an idempotency key with charges and emails"
+kind = "toggle"
+value = false
+[[lab.goal]]
+text = "Charge the customer twice even though the journal is on."
+check = "p.journal && r.charges===2"
+[[lab.goal]]
+text = "Find a case with no journal where the customer notices nothing but the agent wastes at least four steps."
+check = "!p.journal && r.charges===1 && r.mails===1 && r.total>=9"
+[[lab.goal]]
+text = "Fail at the worst moment of the charge step, and still charge once and repeat only one step."
+check = "p.at==='charge' && p.when==='before it is recorded' && r.charges===1 && r.total===6"
+
+[[drill]]
+title = "Die and carry on"
+provides = ["run_durable"]
+brief = '''
+Run a list of steps so that a crash loses as little as possible. Each step is `(name, function)`, and the function takes the results so far and returns its own result.
+
+`journal` is a list that survives crashes. After each step succeeds, append `{"step": name, "result": value}`. On a restart you get the same journal back: reuse recorded results and never run those steps again.
+
+A step may raise `Flaky`. Try it up to `attempts` times in total, then let the error out. Any other error goes straight out. Return the dictionary of all results.
+'''
+starter = '''
+class Flaky(Exception):
+    """A temporary failure that is worth retrying."""
+
+def run_durable(steps, journal, attempts=3):
+    raise NotImplementedError
+'''
+solution = '''
+class Flaky(Exception):
+    """A temporary failure that is worth retrying."""
+
+def run_durable(steps, journal, attempts=3):
+    results = {entry["step"]: entry["result"] for entry in journal}
+    for name, fn in steps:
+        if name in results:
+            continue
+        for attempt in range(1, attempts + 1):
+            try:
+                value = fn(dict(results))
+                break
+            except Flaky:
+                if attempt == attempts:
+                    raise
+        journal.append({"step": name, "result": value})
+        results[name] = value
+    return results
+'''
+tests = '''
+def test_happy_path():
+    """Every step runs in order and sees the earlier results"""
+    j = []
+    r = run_durable([("a", lambda r: 1), ("b", lambda r: r["a"] + 1)], j)
+    assert r == {"a": 1, "b": 2}, f"got {r}"
+    assert j == [{"step": "a", "result": 1}, {"step": "b", "result": 2}], f"journal was {j}"
+
+def test_resume():
+    """After a crash, finished steps are not run again"""
+    calls, j = [], []
+    def a(r): calls.append("a"); return 1
+    def crash(r): raise RuntimeError("power cut")
+    try: run_durable([("a", a), ("b", crash)], j)
+    except RuntimeError: pass
+    r = run_durable([("a", a), ("b", lambda r: 2)], j)
+    assert calls == ["a"], f"step a ran {len(calls)} times"
+    assert r == {"a": 1, "b": 2}
+
+def test_none_is_a_result():
+    """A step whose result was None still counts as done"""
+    calls, j = [], [{"step": "a", "result": None}]
+    run_durable([("a", lambda r: calls.append(1))], j)
+    assert not calls, "you re-ran a finished step. Check for the name, not for a truthy result"
+
+def test_retry():
+    """A flaky step is retried and recorded once"""
+    n, j = [], []
+    def f(r):
+        n.append(1)
+        if len(n) < 3: raise Flaky("try again")
+        return "ok"
+    assert run_durable([("f", f)], j)["f"] == "ok"
+    assert len(j) == 1, "only the success belongs in the journal"
+
+def test_gives_up():
+    """After the last attempt the error comes out"""
+    n = []
+    def f(r): n.append(1); raise Flaky("down")
+    try: run_durable([("f", f)], [], attempts=2)
+    except Flaky:
+        assert len(n) == 2, f"attempts=2 means two tries in total, you made {len(n)}"
+        return
+    assert False, "expected Flaky to be raised"
+
+def test_no_retry_on_bugs():
+    """A real bug is not retried"""
+    n = []
+    def f(r): n.append(1); raise KeyError("bug")
+    try: run_durable([("f", f)], [])
+    except KeyError: pass
+    assert len(n) == 1, "only Flaky should be retried"
+'''
+hints = ["Start by turning the journal into a dictionary of results. Then `if name in results: continue` does the resuming.", "`for attempt in range(attempts)` with `try`, `break` on success, and a re-raise on the last one.", "Append to the journal right after success, before anything else can fail."]
+after = "You have the core of a durable execution engine in about fifteen lines. Real ones add timers, workers and a database. The idea is the same diary."
+
+[oral]
+scene = "A startup's research agent runs for six hours per job on spot machines that can vanish at any time. It calls models, scrapes sites and finally emails a report. Today, any interruption means starting over."
+question = "What do you persist, when, and what do you build yourself versus take from a framework?"
+rubric = ["Persists step results or events as they happen, not only at the end", "Handles the gap between acting and recording, using idempotency for the email", "Treats model calls as recorded steps so that a resume does not re-roll them", "Justifies framework or no framework by what it buys here, and mentions being able to inspect what happens underneath", "Includes limits and observability: timeouts, retry caps, traces"]
+
+[[quest]]
+title = "Kill -9 your agent"
+time = "60 min"
+brief = "Take any multi-step script you own. Run it, kill it halfway, and start it again. List everything that happened twice. Then add a journal and do it again."
+proof = "What happened twice"
+[[quest]]
+title = "Same task, three styles"
+time = "2 hours"
+brief = "Work through the lecture's [frameworks notebook](https://github.com/cs329z/lecture5-frameworks). Then write the same small pipeline a third time with no framework at all. Which version would you want to debug at 2am?"
+proof = "Your pick and one reason"
+
+[[card]]
+q = "Why can a journal alone not prevent a double charge?"
+a = "A crash can land between doing the action and recording it. The repeat has to be made harmless with an idempotency key."
+[[card]]
+q = "In a durable workflow, where do model calls belong?"
+a = "Inside recorded steps (activities). Orchestration code must be deterministic so that replay follows the same path."
+[[card]]
+q = "What do DSPy signatures, modules and optimizers each do?"
+a = "Signatures declare inputs and outputs, modules decide how to prompt for them, optimizers tune those prompts against a metric."
+
+[[source]]
+label = "Lecture 5 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture05.pdf"
+[[source]]
+label = "Lecture 5 video"
+url = "https://youtu.be/q0Q-Hy8TTps"
+[[source]]
+label = "Lecture 5 code"
+url = "https://github.com/cs329z/lecture5-frameworks"
+[[source]]
+label = "Khattab et al., DSPy"
+url = "https://arxiv.org/abs/2310.03714"
+[[source]]
+label = "LangGraph overview"
+url = "https://docs.langchain.com/oss/python/langgraph/overview"
+[[source]]
+label = "HarnessTax: how much does the harness matter?"
+url = "https://arena.ai/blog/coding-agents-harness-tax"

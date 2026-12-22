@@ -1,0 +1,305 @@
+title = "Hands for a machine"
+part = "Proboscis"
+from = "Lectures 16 and 18"
+minutes = 60
+promise = "Design tools for a reader that cannot see a screen, and learn when to throw your scaffold away."
+
+[predict]
+setup = "In 2024 most teams gave the model more freedom: open a file, run a command, decide what comes next. One team did the opposite. Agentless used a fixed three-step pipeline: find the place, write a repair, check it. The model never chose its next step."
+question = "How did the fixed pipeline do on SWE-bench at the time?"
+kind = "choice"
+options = ["Far worse. Real bugs need exploration", "It was competitive with the agents, at a fraction of the cost", "Better on accuracy, but much more expensive", "It only worked on tiny repositories"]
+answer = 1
+reveal = '''
+**Competitive, and much cheaper.** When the route is known, a fixed path wastes nothing and cannot wander off.
+
+Then models improved. By mid-2025 nearly every coding system was a real agent. The question to ask is not "agent or pipeline?" but "how much of the route do I know, and how good is the driver?"
+'''
+
+[[ladder]]
+ask = "You connect a model to a plain terminal and ask it to fix a bug. It runs `cat` on a 4,000-line file, then edits with a long `sed` command that quietly changes nothing, and carries on as if it had worked. A person at the same terminal would do fine. What does the person have that the model lacks, and what would you change in the tools?"
+listen_for = ["The person sees a screen, scrolls and notices when nothing changes", "The model only reads text, and long output fills its context", "Show a window of the file with line numbers", "Make every edit report what happened, including when nothing did"]
+trap = "Only suggesting a better model or a longer prompt."
+nudge = "Walk through the failure step by step. At which moment would you have noticed, and how?"
+idea = '''
+SWE-agent named this the **agent-computer interface**. Editors were designed for eyes and hands. A model needs compact views, few and clear commands, and feedback after every action, above all when the action did nothing.
+
+Silence is the worst feedback. "Edited, 1 line changed" or "text not found" costs a few tokens and saves whole runs.
+'''
+
+[[ladder]]
+ask = "Early agents often failed in the same way: one bad edit broke the file, the next edit tried to repair it and made it worse, and by step 30 nothing worked. Why does one mistake turn into ten, and at which point is it cheapest to stop?"
+listen_for = ["Each step builds on the last one's wrong state", "The failed attempts stay in the context and get imitated", "Reject an edit that breaks the syntax before it lands", "Undo, or remove failed attempts from the history"]
+trap = "Only adding more steps, so that the agent has time to recover."
+nudge = "What would have happened if the first bad edit had simply been refused?"
+idea = '''
+These are **cascading failures**. The cheapest place to stop one is before the first bad edit lands. SWE-agent runs a linter and refuses edits that break the file, with a message that says why.
+
+A good tool makes the wrong thing hard to do. Your `edit` function will refuse anything ambiguous, so that a whole class of cascades cannot begin.
+'''
+
+[[ladder]]
+ask = "In 2024 SWE-agent showed that models needed carefully designed tools. In 2025 people from the same team released mini-SWE-agent, about 100 lines with nothing but bash, and it did very well. Was the first result wrong? What does this mean for the scaffold that you are building today?"
+listen_for = ["Both were right for the models of their time", "Scaffolds make up for weaknesses, and models outgrow them", "Test your scaffold again with each new model, and delete what no longer helps", "Some parts stay useful: permissions, budgets, logs, isolation"]
+trap = "Concluding that tool design never mattered, or that it will always matter as much."
+nudge = "What was each part of the first scaffold making up for?"
+idea = '''
+**A scaffold is a bet on what the model cannot do.** Models improve, and some bets expire. Keep each part removable, and measure with and without it whenever you change models.
+
+What does not expire is everything that is not about the model's skill: who may do what, how much it may spend, what gets logged, and how a person finds out what happened.
+'''
+
+[lab]
+type = "explore"
+title = "Design the viewer"
+brief = "A bug sits on line 620 of a 900-line file, and fixing it takes three edits. Choose how much of the file one look shows, whether the agent can search, and whether broken edits are refused."
+debrief = "Tiny windows need many looks. Huge windows fill the context, and the noise leads to worse edits. Search makes the window size matter much less. Refusing broken edits does the most, because it stops cascades. SWE-agent's own tests also found a middle-sized window best, at 100 lines. The curve here is a toy model."
+compute = '''
+const f = (w) => { const looks = p.search ? 1 + Math.ceil(30 / w) : Math.ceil(620 / w), per = w * 11 + 60, steps = looks + 3 * 2; let ctx = 1500, paid = 0; for (let i = 0; i < steps; i++) { ctx += i < looks ? per : 250 + per * .5; paid += ctx; } const noise = Math.min(.5, .03 + ctx / 200000 + (w < 25 ? .05 : 0)), slip = p.guard ? noise * .25 : noise; const ok = Math.pow(1 - slip, 3) * Math.pow(.992, steps); return { looks, steps, paid, ok, slip }; };
+const c = f(p.win), x = [], y = []; for (let w = 20; w <= 900; w += 20) { x.push(w); y.push(f(w).ok); }
+const pc = v => Math.round(v * 100) + '%'; let best = 0; y.forEach((v, i) => { if (v > y[best]) best = i; });
+return { ...c, best: x[best], stats: [['bug fixed', pc(c.ok)], ['looks needed', c.looks], ['tokens paid', Math.round(c.paid / 1000) + 'k'], ['chance that one edit goes wrong', pc(c.slip)]], line: { xlab: 'Lines shown per look', y: 'Bug fixed', x, series: [['Bug fixed', y]], mark: p.win, max: 1, fmt: '%' } };
+'''
+[[lab.param]]
+id = "win"
+label = "Lines shown per look"
+min = 20
+max = 900
+step = 20
+value = 900
+[[lab.param]]
+id = "search"
+label = "Give the agent a search tool"
+kind = "toggle"
+value = false
+[[lab.param]]
+id = "guard"
+label = "Refuse edits that break the file"
+kind = "toggle"
+value = false
+[[lab.goal]]
+text = "Without search or the guard, find a window size that does better than showing the whole file and better than the smallest window."
+check = "!p.search && !p.guard && Math.abs(p.win-r.best)<=40"
+[[lab.goal]]
+text = "Fix the bug at least 85% of the time."
+check = "r.ok>=0.85"
+[[lab.goal]]
+text = "Do the same and pay for fewer than 40,000 tokens."
+check = "r.ok>=0.85 && r.paid<40000"
+
+[[drill]]
+title = "A window, not a wall"
+provides = ["view"]
+brief = '''
+Show part of a file to a reader that has no eyes. `view(text, start, size)` returns text like this:
+
+```
+(12 lines above)
+13| def parse_date(s):
+14|     return strptime(s)
+(86 lines below)
+```
+
+Lines are numbered from 1. Leave out the "above" or "below" note when there is nothing there. If `start` is below 1, begin at 1. If it is past the end, move back so that the last full window is shown. An empty file gives `"(empty file)"`.
+'''
+starter = '''
+def view(text, start=1, size=100):
+    raise NotImplementedError
+'''
+solution = '''
+def view(text, start=1, size=100):
+    lines = text.splitlines()
+    if not lines:
+        return "(empty file)"
+    if start > len(lines):
+        start = len(lines) - size + 1
+    start = max(1, start)
+    shown = lines[start - 1:start - 1 + size]
+    below = len(lines) - (start - 1 + len(shown))
+    out = [f"({start - 1} lines above)"] if start > 1 else []
+    out += [f"{start + i}| {line}" for i, line in enumerate(shown)]
+    if below:
+        out.append(f"({below} lines below)")
+    return "\n".join(out)
+'''
+tests = '''
+FILE = "\n".join(f"line {i}" for i in range(1, 11))
+
+def test_middle():
+    """A window in the middle says what is above and below"""
+    assert view(FILE, 4, 3) == "(3 lines above)\n4| line 4\n5| line 5\n6| line 6\n(4 lines below)", f"got:\n{view(FILE, 4, 3)}"
+
+def test_top():
+    """At the top there is no 'above' note"""
+    assert view(FILE, 1, 2) == "1| line 1\n2| line 2\n(8 lines below)"
+
+def test_whole():
+    """A file that fits is shown whole, without notes"""
+    out = view(FILE, 1, 100)
+    assert "above" not in out and "below" not in out and out.count("\n") == 9
+
+def test_too_low():
+    """Zero and negative starts begin at line 1"""
+    assert view(FILE, -5, 2) == view(FILE, 1, 2)
+
+def test_past_end():
+    """Past the end shows the last full window, not nothing"""
+    assert view(FILE, 999, 3) == "(7 lines above)\n8| line 8\n9| line 9\n10| line 10", f"got:\n{view(FILE, 999, 3)}"
+
+def test_past_end_small():
+    """Past the end of a short file shows the whole file"""
+    assert view("a\nb", 50, 10) == "1| a\n2| b"
+
+def test_indent():
+    """Indentation survives, because in Python it matters"""
+    assert "2|     return 1" in view("def f():\n    return 1")
+
+def test_empty():
+    """An empty file says so"""
+    assert view("") == "(empty file)", "silence looks like a broken tool"
+'''
+hints = ["`text.splitlines()` gives the lines. Line number `n` is at position `n - 1`.", "Correct `start` first: if it is past the end, use `len(lines) - size + 1`, and then make sure it is at least 1.", "The number below is the total minus the last line shown."]
+after = "The two notes in brackets do quiet work. They tell the model that there is more, how much, and in which direction, without costing it another call to find out."
+
+[[drill]]
+title = "An edit that cannot go wrong quietly"
+provides = ["edit"]
+brief = '''
+Replace one piece of text with another, but only when it is clear which piece is meant. `edit(text, old, new)` returns `{"ok": True, "text": ..., "message": ...}` or `{"ok": False, "message": ...}`.
+
+Refuse, with a message that helps, when:
+
+- `old` is empty, or `old` and `new` are the same.
+- `old` is not in the file. If a line of the file matches the first line of `old` once the spaces at both ends are ignored, say so and give its line number: the indentation is probably wrong.
+- `old` appears more than once. Give the line number of every match.
+
+On success, the message says on which line the edit was made.
+'''
+starter = '''
+def edit(text, old, new):
+    raise NotImplementedError
+'''
+solution = '''
+def edit(text, old, new):
+    no = lambda message: {"ok": False, "message": message}
+    if not old:
+        return no("old is empty. Give the exact text to replace.")
+    if old == new:
+        return no("old and new are the same, so nothing would change.")
+    at, i = [], text.find(old)
+    while i >= 0:
+        at.append(text.count("\n", 0, i) + 1)
+        i = text.find(old, i + len(old))
+    if not at:
+        first = old.strip("\n").splitlines()[0].strip() if old.strip() else ""
+        near = [n for n, line in enumerate(text.splitlines(), 1) if first and line.strip() == first]
+        if near:
+            return no(f"Not found exactly, but line {near[0]} matches apart from spaces. Check the indentation.")
+        return no("Text not found. View the file again and copy it exactly.")
+    if len(at) > 1:
+        return no(f"Found {len(at)} matches, on lines {', '.join(map(str, at))}. Include more of the surrounding text.")
+    return {"ok": True, "text": text.replace(old, new), "message": f"Edited line {at[0]}."}
+'''
+tests = '''
+FILE = "def a():\n    x = 1\n    return x\n\ndef b():\n    y = 2\n    return x\n"
+
+def test_edit():
+    """A unique match is replaced"""
+    r = edit(FILE, "y = 2", "y = 3")
+    assert r["ok"] and "y = 3" in r["text"] and "y = 2" not in r["text"]
+    assert r["text"].replace("y = 3", "y = 2") == FILE, "only that piece may change"
+
+def test_says_where():
+    """Success names the line"""
+    assert "6" in edit(FILE, "y = 2", "y = 3")["message"]
+
+def test_ambiguous():
+    """Two matches are refused, with both line numbers"""
+    r = edit(FILE, "return x", "return 0")
+    assert not r["ok"], "which one did the agent mean? You cannot know, so do not guess"
+    assert "3" in r["message"] and "7" in r["message"], f"name lines 3 and 7. You said: {r['message']}"
+
+def test_missing():
+    """Text that is not there is refused"""
+    r = edit(FILE, "z = 9", "z = 1")
+    assert not r["ok"] and r["message"], "never return an unchanged file as if it had worked"
+
+def test_indent_hint():
+    """Wrong indentation gets a specific hint"""
+    r = edit(FILE, "  y = 2\n  return x", "pass")
+    assert not r["ok"] and "6" in r["message"], f"line 6 matches apart from its spaces. You said: {r['message']}"
+
+def test_empty():
+    """An empty search text is refused"""
+    assert not edit(FILE, "", "x")["ok"], "an empty string is 'found' between every two characters"
+
+def test_no_change():
+    """An edit that changes nothing is refused"""
+    assert not edit(FILE, "y = 2", "y = 2")["ok"]
+
+def test_literal():
+    """Special characters are plain text"""
+    r = edit("a.b(c)", "a.b(c)", "$1\\0")
+    assert r["ok"] and r["text"] == "$1\\0", "do not use regular expressions here"
+'''
+hints = ["Collect the positions of all matches first, with `text.find(old, from)` in a loop. Everything else depends on how many there are.", "A line number is the count of newlines before the match, plus one: `text.count('\\n', 0, position) + 1`.", "For the indentation hint, compare `line.strip()` with the first line of `old`, also stripped."]
+after = "This is close to the edit tool in many of today's coding agents. The rule is 'exactly one match, or tell me why not', and it prevents more damage than any instruction in a prompt."
+
+[oral]
+scene = "Your coding agent uses a custom scaffold with 14 tools, a planner and a reviewer step. It took a year to build. A new model comes out, and an intern gets nearly the same score with it, using bash and 100 lines of Python."
+question = "What do you keep, what do you delete, and how do you decide?"
+rubric = ["Sees each scaffold part as a bet on a weakness that may be gone", "Proposes removing parts one at a time and measuring, on their own tasks", "Compares cost and reliability as well as the score", "Keeps what is not about model skill: permissions, isolation, budgets, logs", "Is open to deleting most of it, whatever it cost to build"]
+
+[[quest]]
+title = "Give the Moth your hands"
+time = "60 min"
+brief = "On your own computer, connect your `run_agent`, `view` and `edit` to a small project of yours in a separate copy of the folder. Ask it to fix one real bug."
+proof = "What broke first"
+[[quest]]
+title = "Tool archaeology"
+time = "45 min"
+brief = "Open the source of [mini-SWE-agent](https://github.com/SWE-agent/mini-swe-agent) or [OpenHands](https://github.com/All-Hands-AI/OpenHands). Find the message the model sees when a command prints far too much. Would it help you?"
+proof = "The message, and your better version"
+[[quest]]
+title = "Watch the SWE-bench lecture"
+time = "75 min"
+brief = "Watch [lecture 16](https://youtu.be/heiGKFgvJvk), by two of the creators of SWE-bench. It has no public slides. Listen for what they would do differently today."
+proof = "One thing they would change"
+
+[[card]]
+q = "What is an agent-computer interface?"
+a = "The tools and views through which a model works. Good ones are compact, have few clear commands, and give feedback after every action."
+[[card]]
+q = "What starts a cascading failure, and what stops it?"
+a = "One bad change that later steps build on. Refuse broken edits before they land, or undo them and remove the failed attempt from the history."
+[[card]]
+q = "When does a fixed pipeline beat an agent?"
+a = "When the route is known in advance. It is cheaper and cannot wander off."
+[[card]]
+q = "What did mini-SWE-agent show?"
+a = "With strong enough models, about 100 lines around bash can be enough. Scaffolds make up for weaknesses that may disappear."
+[[card]]
+q = "What should an edit tool do when the text appears twice?"
+a = "Refuse, and give the line numbers of the matches."
+
+[[source]]
+label = "Lecture 18 slides"
+url = "https://web.stanford.edu/class/cs329z/slides/lecture18.pdf"
+[[source]]
+label = "Lecture 18 video"
+url = "https://youtu.be/kx6314HoVPI"
+[[source]]
+label = "Lecture 16 video, SWE-bench"
+url = "https://youtu.be/heiGKFgvJvk"
+[[source]]
+label = "Yang et al., SWE-agent"
+url = "https://arxiv.org/abs/2405.15793"
+[[source]]
+label = "Wang et al., OpenHands"
+url = "https://arxiv.org/abs/2407.16741"
+[[source]]
+label = "Xia et al., Agentless"
+url = "https://arxiv.org/abs/2407.01489"
+[[source]]
+label = "Anthropic, Effective Harnesses for Long-Running Agents"
+url = "https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents"

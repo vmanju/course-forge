@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: forges-from-lecture-notes
+expected_outcome: |
+  A built two-module workbook on sourdough that passes the skill's checker and teaches from the notes.
+context:
+  scaffold_script: place-files.sh
