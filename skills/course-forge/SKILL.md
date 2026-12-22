@@ -21,7 +21,9 @@ Why it works this way: people who are handed answers feel fluent and learn less.
 
 Collect the syllabus, slides, notes, assignments and reading list, and read them. A workbook made from general knowledge is generic, and the learner can tell. Take from the source: its specific claims and numbers, its examples, the order of ideas, and what it treats as hard. Note where each fact came from.
 
-Work out who the learner is, and why they want this. Take it from the conversation. Ask one question only if the answer would change the design, for example whether they can read code.
+Slides are often a few hundred words that only make sense with the speaker, so the depth is in the transcripts, readings and assignments. If a syllabus page looks empty, it is probably drawn by script: open it in a browser. List what you could not get (videos, missing slides, pages behind a login) and tell the person, so that thin modules are no surprise. If an earlier year of the course covers a gap, use it and say so.
+
+Work out who the learner is, and why they want this. Take it from the conversation. If they have taken a related course, or have a workbook from one, keep the overlap short and spend the time on what is new. Ask one question only if the answer would change the design, for example whether they can read code.
 
 Paraphrase and link. Do not copy slides or passages. Never write solutions to a course's graded homework: make a smaller warm-up with a different interface, and make the real assignment a side quest. Say in `end_note` that the workbook is independent of the institution.
 
@@ -31,7 +33,7 @@ One object for the whole course, with one part per module. This carries the moti
 
 Choose something with visible parts that belong to the subject's world. An agents course built a mechanical moth. A statistics course could build a weather station, a music theory course a small synthesiser. If a part's name needs explaining, choose another object.
 
-Then list the modules: 5 to 20, each worth 45 to 90 minutes, each with one sentence saying what the learner can do afterwards. For a long course, agree on this list with the person before you write everything, unless they told you to go ahead.
+Then list the modules: 5 to 20, each worth 45 to 90 minutes, each with one sentence saying what the learner can do afterwards. For a long course, show the person this list and the thing they will build. Then write one module, preferably not the first or easiest, and let them try it before you write the rest. Difficulty is the hardest thing to guess, and one module shows it. Skip this only if they told you to go ahead.
 
 ### 3. Write the course folder
 

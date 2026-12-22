@@ -30,11 +30,28 @@ In Claude Code:
 /plugin install course-forge@course-forge
 ```
 
-Then give Claude your material:
-
-> Turn these lecture notes into a workbook I can work through.
-
 You need Python 3.11 or newer, and Node for the checks.
+
+## Turn a course into a workbook
+
+After installing, open Claude Code in a new, empty folder and give it the link:
+
+> Use course-forge to turn this course into a workbook for me: [link]
+
+Claude reads the course site and what it links to: slides, transcripts, readings, homework. If something needs a login, download it yourself and put it in the folder. No website? Notes, slides or a book PDF in the folder work too.
+
+**Every course gets its own thing to build.** The Moth belongs to the CS329Z workbook. Claude picks something that fits your subject: a sourdough course might fill a jar, a software course might build a factory. You earn one part for each module.
+
+What happens next:
+
+1. **Claude shows you a plan**: the list of modules, and the thing you will build. Say what you already know, what you want to get good at, and whether the build sounds fun.
+2. **It writes one module, and you try it.** Say what was too easy, too hard or vague. That is much cheaper to fix now than in fifteen modules.
+3. **It writes the rest**, runs the checks and fixes what they find.
+4. **You use it.** Ask Claude to put the workbook on claude.ai as a private artifact. The live tutor, and progress saved to your account, only work there. The tutor uses your own Claude usage.
+
+Later, paste your notebook from the workbook into Claude and ask to be coached on your gaps, or ask for more modules.
+
+**Before you share a workbook** made from someone else's course, check their licence or ask them. Link to their slides and homework, and do not copy them.
 
 ## Try the CS329Z workbook
 
