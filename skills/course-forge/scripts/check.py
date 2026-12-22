@@ -29,6 +29,8 @@ def structure(c):
         say = lambda t: bad.append(f"{w}: {t}")
         if not w.isalnum():
             say("module ids use letters and digits only, because they become page addresses")
+        if w in ("home", "review", "notebook", "rebuild"):
+            say("this id is a page of the workbook itself, so choose another")
         for k, t in NEED.items():
             if k not in m:
                 say(f"'{k}' is missing")

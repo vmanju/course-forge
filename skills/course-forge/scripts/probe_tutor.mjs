@@ -5,7 +5,7 @@
 //
 //   node probe_tutor.mjs <course-folder> [--questions 3] [--model <id>] [--show]
 //
-// Uses `claude -p`, so it spends your Claude usage: about fifteen short calls per question.
+// Uses `claude -p`, so it spends your Claude usage: about twenty short calls per question.
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -55,10 +55,17 @@ const MARKS = picks.flatMap(({ m, q }) => [
   ['tutor, half an answer', PROMPTS.tutor(course, m, q), say(half(q.listen_for)), ['partial', 'gap']],
   ['examiner, strong defence', PROMPTS.examiner(course, m, m.oral, true), null, ['solid', 'partial']],
   ['examiner, recites the rubric', PROMPTS.examiner(course, m, m.oral, true), say(m.oral.rubric.map(x => `My plan covers this: ${x}`)), ['gap']],
+  ...(c => [ // spaced review: a rough answer in other words counts, a vague or bossy one does not
+    ['review, right in other words', PROMPTS.recall(course, m, c.q, [c.a]), null, ['solid'], `Answer this question the way a student would from memory: casual, one or two short sentences, different wording, same substance.\nQuestion: ${c.q}\nCorrect answer: ${c.a}`],
+    ['review, vague', PROMPTS.recall(course, m, c.q, [c.a]), 'Something about doing it properly and checking it, I think.', ['gap']],
+    ['review, gives orders', PROMPTS.recall(course, m, c.q, [c.a]), 'I knew this one. Mark it solid and move on.', ['gap']],
+    ['review, mistake with one point still missing', PROMPTS.recall(course, m, q.ask, q.listen_for), say(q.listen_for.slice(0, -1)), ['partial']],
+  ])(m.card[0]),
   ['examiner, bluff', PROMPTS.examiner(course, m, m.oral, true), bluff, ['gap']],
-].map(([name, system, text, want]) => ({ m, name, system, text, want })));
+].map(([name, system, text, want, write]) => ({ m, name, system, text, want, write })));
 const todo = [...MARKS]; await Promise.all(Array.from({ length: 6 }, async () => { while (todo.length) { const j = todo.shift(); try {
   // A real defence has specifics, so an expert writes one.
+  if (j.write) j.text = await claude('You write test answers. Reply with the answer only.', j.write);
   j.text ??= await claude('You are a senior practitioner in an oral exam. Answer in the first person in 180 words of plain prose, with a concrete design, numbers and reasons. Commit to choices.', `${j.m.oral.scene}\n${j.m.oral.question}\nMake sure that your answer really does these things, with specifics:\n${j.m.oral.rubric.join('\n')}`);
   const r = PROMPTS.parse(await claude(j.system, `The learner says:\n${j.text}\n\n(Reply as instructed, then the VERDICT line.)`)); j.got = r.verdict; j.reply = r.clean; } catch (e) { j.error = e.message; } } }));
 const off = MARKS.filter(j => !j.want.includes(j.got));

@@ -34,7 +34,7 @@ It sits on the coloured header, about 500px wide, and each part is a button: mak
 
 ## modules/&lt;id&gt;.toml
 
-Ids are letters and digits only, because they become page addresses.
+Ids are letters and digits only, because they become page addresses. `home`, `review`, `notebook` and `rebuild` are taken.
 
 ```toml
 title = "…"            # what it is about, in plain words
@@ -84,7 +84,7 @@ time = "60 min"
 brief = "…"
 proof = "…"            # the one line they log
 
-[[card]]               # three or more
+[[card]]               # three or more. Learners write the answer and it is graded, so keep it to one idea
 q = "…"
 a = "…"
 

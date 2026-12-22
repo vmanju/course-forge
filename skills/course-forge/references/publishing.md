@@ -18,8 +18,8 @@ The page is private to its owner until they share it.
 
 Private to each learner, in the page's database:
 
-- `data/users/<user id>/meta`: `cards` (the review box and due date for each card), `t`
-- `data/users/<user id>/m-<module id>`: `predict` (`value`, `conf`, `right`), `ladder.<n>` (`log`, `verdict`, `hit`, `closed`), `lab`, `d<n>` for drills (`code`, `good`, `tries`, `hints`, `passed`), `oral` (`log`, `verdict`, `hit`), `quest`
+- `data/users/<user id>/meta`: `cards` (the review box and due date for each card), `t`. Course cards are `<module>.0`; the learner's own mistakes are `<module>.q0` for a Discuss question and `<module>.o` for the exam
+- `data/users/<user id>/m-<module id>`: `predict` (`value`, `conf`, `right`), `ladder.<n>` (`log`, `verdict`, `hit`, `closed`), `lab`, `d<n>` for drills (`code`, `good`, `tries`, `hints`, `passed`, and `cold` for rebuilds: `box`, `due`, `log` with 1 for rebuilt and 0 for gave up), `oral` (`log`, `verdict`, `hit`), `quest`
 
 Read it only when the learner asks for coaching. Without database access, ask them to press "Copy notebook as Markdown" on the Notebook page and paste it.
 

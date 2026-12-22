@@ -25,6 +25,10 @@ def test_fresh():
 - Avoid tests that reject a correct solution of another shape. Test behaviour, not structure.
 - Everything in the learner's code is available to the tests by name. Tests may be `async def`.
 
+## The starter
+
+Give the function names, arguments and any helper code, and nothing about the method. A cold rebuild starts from the same starter a week later, so it must be a fair start for someone who remembers the idea but not your naming.
+
 ## Hints and after
 
 Three hints, each more specific, none of them code to paste. `after` connects the thing they built to where it lives in the real world.

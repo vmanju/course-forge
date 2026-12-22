@@ -17,7 +17,7 @@ The first workbook is a companion to Stanford's CS329Z, Engineering AI Agents. Y
 | **Defend** | sit a short oral exam |
 | **Explore** | try it on something real |
 
-Cards bring ideas back days later, and a notebook tracks what you missed and how well your confidence matches your results.
+Then it checks what stayed. What you got wrong comes back as a card that you answer in writing, and a week after you pass a drill you write it again from a bare outline. A notebook tracks what you missed and how well your confidence matches your results.
 
 Why so much friction? People who are handed answers feel fluent and learn less. [The reasoning is here](skills/course-forge/references/pedagogy.md).
 

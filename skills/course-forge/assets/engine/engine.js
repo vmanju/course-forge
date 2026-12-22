@@ -126,21 +126,42 @@ function nextUp() {
   const m = M.find(m => touched(m) && !fitted(m)) || M.find(m => !fitted(m)); if (!m) return null;
   const s = coreOf(m).find(s => !done(m, s)); return { m, s, label: STAGES.find(x => x[0] === s)[1] };
 }
-function dueCards() {
-  const now = Date.now(), out = [];
-  for (const m of M) if (S.m[m.id]?.ladder && Object.values(S.m[m.id].ladder).some(l => l?.closed))
-    (m.card || []).forEach((c, i) => { const k = m.id + '.' + i, r = S.cards[k]; if (!r || r.due <= now) out.push({ m, c, k, r }); });
-  return out;
-}
-function weak() {
-  const out = [];
+// Spaced cards come from the course (key "module.0") and from the learner's own misses (key "module.q0" for a
+// Discuss question, "module.o" for the exam). A card's record is { box, due, n, src }; src is the attempt that was missed.
+const GAP = [0, 1, 3, 7, 16, 35, 80], HELD = 3;
+function mistakes() { // one per question, holding the points that were left out
+  const out = [], add = (m, k, ask, all, hit, at) => { const miss = all.filter((_, j) => !hit?.includes(j + 1)), r = S.cards[k]; if (miss.length) out.push({ m, k, ask, miss, of: all.length, at, r: r?.src === at ? r : null }); };
   for (const m of M) {
     const x = S.m[m.id]; if (!x) continue;
-    m.ladder.forEach((q, i) => { const l = x.ladder?.[i]; if (l?.closed && l.hit) q.listen_for.forEach((p, j) => { if (!l.hit.includes(j + 1)) out.push([m, p]); }); });
-    if (x.oral?.verdict && x.oral.verdict !== 'solid') m.oral.rubric.forEach((p, j) => { if (!x.oral.hit?.includes(j + 1)) out.push([m, p]); });
+    m.ladder.forEach((q, i) => { const l = x.ladder?.[i]; if (l?.closed && l.hit) add(m, `${m.id}.q${i}`, q.ask, q.listen_for, l.hit, l.closed); });
+    if (x.oral?.at) add(m, m.id + '.o', `${m.oral.scene}\n\n**${m.oral.question}**`, m.oral.rubric, x.oral.hit, x.oral.at);
   }
   return out;
 }
+function allCards() { // everything unlocked, with the time it is due
+  const out = mistakes().map(c => ({ ...c, due: c.r ? c.r.due : c.at + DAY }));
+  for (const m of M) if (S.m[m.id]?.ladder && Object.values(S.m[m.id].ladder).some(l => l?.closed))
+    (m.card || []).forEach((c, i) => { const k = m.id + '.' + i, r = S.cards[k]; out.push({ m, k, ask: c.q, a: c.a, r, due: r ? r.due : 0 }); });
+  return out;
+}
+let lastPart = null;
+const shuffle = k => { let h = 7; for (const c of k + new Date().toDateString()) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h; };
+function dueCards() { // returning cards before new ones, parts mixed, never the same part twice in a row if there is a choice
+  const now = Date.now(), q = allCards().filter(c => c.due <= now).map(c => ({ ...c, z: (c.r || c.miss ? 0 : 1) + shuffle(c.k) / 2 ** 32 })).sort((a, b) => a.z - b.z), i = q.findIndex(c => c.m.id !== lastPart);
+  if (i > 0) q.unshift(...q.splice(i, 1));
+  return q;
+}
+const weak = () => mistakes().filter(c => !(c.r?.box >= HELD)).flatMap(c => c.miss.map(p => [c.m, p]));
+
+// A passed drill comes back to be written again from its bare outline: { box, due, n, code, at, log: [1 rebuilt | 0 gave up] }.
+const COLD = [7, 21, 60];
+function rebuilds() {
+  const out = [];
+  for (const m of M) (m.drill || []).forEach((d, i) => { const s = S.m[m.id]?.[drillKey(i)]; if (s?.passed && !(s.cold?.box >= COLD.length)) out.push({ m, d, i, s, due: s.cold?.due ?? s.passed + COLD[0] * DAY }); });
+  return out.sort((a, b) => a.due - b.due);
+}
+const dueRebuilds = () => rebuilds().filter(b => b.due <= Date.now());
+const dayName = t => new Date(t).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 function calibration() {
   const p = M.map(m => S.m[m.id]?.predict).filter(p => p?.at); if (!p.length) return null;
   return { n: p.length, conf: p.reduce((a, x) => a + x.conf, 0) / p.length, right: p.filter(x => x.right).length / p.length * 100, brier: p.reduce((a, x) => a + (x.conf / 100 - (x.right ? 1 : 0)) ** 2, 0) / p.length };
@@ -153,7 +174,7 @@ function change(m, fn) { const was = fitted(m); fn(st(m.id)); save(m.id); fitChe
 /* ---------- shell ---------- */
 let view = { page: 'home' };
 function paintTop() {
-  const due = dueCards().length, bar = el('nav', { className: 'bar', ariaLabel: 'Workbook' },
+  const due = dueCards().length + dueRebuilds().length, bar = el('nav', { className: 'bar', ariaLabel: 'Workbook' },
     el('a', { href: '#home', textContent: C.short, 'aria-current': view.page === 'home' ? 'page' : null }),
     el('a', { href: '#review', textContent: due ? `Review (${due})` : 'Review', 'aria-current': view.page === 'review' ? 'page' : null }),
     el('a', { href: '#notebook', textContent: 'Notebook', 'aria-current': view.page === 'notebook' ? 'page' : null }),
@@ -181,13 +202,13 @@ function kitArt() {
 const pips = m => el('span', { className: 'pips', role: 'img', ariaLabel: `${count(m)} of ${coreOf(m).length} stages done` }, coreOf(m).map(s => el('i', { className: done(m, s) ? 'y' : '', title: STAGES.find(x => x[0] === s)[1] })));
 
 function home() {
-  const n = nextUp(), due = dueCards().length, fit = M.filter(fitted).length;
+  const n = nextUp(), due = dueCards().length, cold = dueRebuilds().length, fit = M.filter(fitted).length;
   setHead(el('div', { className: 'hero' }, el('div', {},
     el('h1', { textContent: C.title }), el('p', { className: 'lead', textContent: C.tagline, style: 'margin-top:14px' }),
     el('div', { className: 'n', textContent: `${fit} of ${M.length} parts fitted` }),
     el('div', { className: 'row', style: 'margin-top:14px' },
       n && btn(touched(n.m) ? `Continue: ${n.m.part}, ${n.label}` : `Start part ${M.indexOf(n.m) + 1}: ${n.m.part}`, () => location.hash = n.m.id + '-' + n.s, 'go'),
-      due > 0 && btn(`Review ${due} card${due > 1 ? 's' : ''}`, () => location.hash = 'review'))), kitArt()));
+      due + cold > 0 && btn('Review ' + [due && `${due} card${due > 1 ? 's' : ''}`, cold && `${cold} rebuild${cold > 1 ? 's' : ''}`].filter(Boolean).join(' and '), () => location.hash = 'review'))), kitArt()));
   const units = C.units.map(u => el('div', {}, el('h3', { textContent: u.title }), el('ul', { className: 'mods' }, u.modules.map(id => {
     const m = byId[id]; return el('li', {}, el('a', { href: `#${id}-${coreOf(m).find(s => !done(m, s)) || 'explore'}`, className: fitted(m) ? 'on' : '' },
       el('span', { className: 'no', textContent: M.indexOf(m) + 1 }), el('span', {}, el('b', { textContent: m.title }), el('br'), el('span', { className: 'small dim', textContent: `${m.part}. ${m.from}. About ${m.minutes} min` })), pips(m)));
@@ -388,14 +409,21 @@ let cmLoad; const codeMirror = () => cmLoad ||= new Promise(r => {
   const b = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/', js = u => new Promise((k, j) => document.head.append(el('script', { src: b + u, onload: k, onerror: j })));
   document.head.append(el('link', { rel: 'stylesheet', href: b + 'codemirror.min.css' })); js('codemirror.min.js').then(() => js('mode/python/python.min.js')).then(() => r(window.CodeMirror)).catch(() => r(null));
 });
+function editor(id, value, onChange, onRun) {
+  const area = el('textarea', { className: 'py', id, spellcheck: false, value, ariaLabel: 'Python code' }), node = el('div', {}, area); let cm = null;
+  const code = () => cm ? cm.getValue() : area.value, tell = () => onChange(code()); area.oninput = tell;
+  area.onkeydown = e => { if (e.key === 'Tab') { e.preventDefault(); area.setRangeText('    ', area.selectionStart, area.selectionEnd, 'end'); tell(); } };
+  codeMirror().then(CM => { if (!CM || !area.isConnected) return; cm = CM.fromTextArea(area, { mode: 'python', lineNumbers: true, indentUnit: 4, viewportMargin: Infinity, extraKeys: { Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    '), 'Cmd-Enter': onRun, 'Ctrl-Enter': onRun } }); cm.on('change', tell); });
+  return { node, code, set: v => { cm ? cm.setValue(v) : (area.value = v); tell(); } };
+}
+const passes = r => !r.error && r.tests.length > 0 && r.tests.every(t => t.ok);
+const testList = r => [r.error ? el('ul', { className: 'tests' }, el('li', { textContent: r.error })) : el('ul', { className: 'tests' }, r.tests.map(t => el('li', { className: t.ok ? 'y' : '' }, t.name, t.msg && el('small', { textContent: t.msg })))), r.stdout ? el('pre', { textContent: r.stdout }) : ''];
+const tally = r => r.error ? '' : `${r.tests.filter(t => t.ok).length} of ${r.tests.length} tests pass.`;
 function build(m, box) {
   box.append(el('h2', { textContent: (m.drill || []).length > 1 ? 'Build the parts' : 'Build the part' }), el('p', { className: 'read dim', style: 'margin-top:10px', textContent: `Real Python, running in this page. What you write here becomes part of your ${C.thing} and later modules import it.` }));
   (m.drill || []).forEach((d, i) => {
-    const s = st(m.id)[drillKey(i)] ||= { code: d.starter, tries: 0, hints: 0 }, status = el('p', { className: 'small dim', role: 'status' }), res = el('div'), help = el('div'), area = el('textarea', { className: 'py', id: `code-${m.id}-${i}`, spellcheck: false, value: s.code, ariaLabel: 'Python code' });
-    let cm = null, last = 'They have not run the tests yet.'; const code = () => cm ? cm.getValue() : area.value, set = v => cm ? cm.setValue(v) : (area.value = v);
-    const keep = () => { s.code = code(); save(m.id); }; area.oninput = keep;
-    area.onkeydown = e => { if (e.key === 'Tab') { e.preventDefault(); area.setRangeText('    ', area.selectionStart, area.selectionEnd, 'end'); keep(); } };
-    codeMirror().then(CM => { if (!CM || !area.isConnected) return; cm = CM.fromTextArea(area, { mode: 'python', lineNumbers: true, indentUnit: 4, viewportMargin: Infinity, extraKeys: { Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    '), 'Cmd-Enter': () => run.click(), 'Ctrl-Enter': () => run.click() } }); cm.on('change', keep); });
+    const s = st(m.id)[drillKey(i)] ||= { code: d.starter, tries: 0, hints: 0 }, status = el('p', { className: 'small dim', role: 'status' }), res = el('div'), help = el('div');
+    let last = 'They have not run the tests yet.'; const keep = c => { s.code = c; save(m.id); }, { node, code, set } = editor(`code-${m.id}-${i}`, s.code, keep, () => run.click());
     const hintBox = el('ol', {}), refBtn = btn('Compare with the reference', () => { ref.hidden = !ref.hidden; if (!s.passed) { s.peeked = true; save(m.id); } }), ref = el('div', { hidden: true, style: 'margin-top:12px' }, el('p', { className: 'small dim', textContent: s.passed ? 'One way to write it. Yours may be better.' : 'Read it, close it, then write yours from memory.' }), el('pre', { textContent: d.solution.trim() }));
     const hintBtn = btn('', () => { s.hints++; save(m.id); paint(); }, ''), tutorBtn = btn('Ask about my code', async () => {
       tutorBtn.disabled = true; const b = el('div', { className: 'ai' }); help.replaceChildren(el('div', { className: 'say' }, b)); b.textContent = 'Reading your code…';
@@ -403,17 +431,17 @@ function build(m, box) {
     }, '', { hidden: !sample });
     const paint = () => { hintBox.replaceChildren(...d.hints.slice(0, s.hints).map(h => el('li', { html: inline(h) }))); hintBox.hidden = !s.hints; hintBtn.textContent = s.hints ? `Another hint (${d.hints.length - s.hints} left)` : `Hint (${d.hints.length})`; hintBtn.disabled = s.hints >= d.hints.length; refBtn.hidden = !(s.passed || (s.tries >= 3 && s.hints >= d.hints.length)); };
     const run = btn('Run tests', async () => {
-      keep(); run.disabled = true; res.replaceChildren();
+      keep(code()); run.disabled = true; res.replaceChildren();
       try {
-        const r = await python({ kit: kitParts({ m, i }), code: s.code, tests: d.tests }, { status: t => status.textContent = t }), ok = !r.error && r.tests.length && r.tests.every(t => t.ok);
-        status.textContent = r.error ? '' : `${r.tests.filter(t => t.ok).length} of ${r.tests.length} tests pass.`; last = r.error || r.tests.map(t => `${t.ok ? 'PASS' : 'FAIL'} ${t.name}${t.msg ? ': ' + t.msg : ''}`).join('\n');
-        res.append(r.error ? el('ul', { className: 'tests' }, el('li', { textContent: r.error })) : el('ul', { className: 'tests' }, r.tests.map(t => el('li', { className: t.ok ? 'y' : '' }, t.name, t.msg && el('small', { textContent: t.msg })))), r.stdout && el('pre', { textContent: r.stdout }) || '');
+        const r = await python({ kit: kitParts({ m, i }), code: s.code, tests: d.tests }, { status: t => status.textContent = t }), ok = passes(r);
+        status.textContent = tally(r); last = r.error || r.tests.map(t => `${t.ok ? 'PASS' : 'FAIL'} ${t.name}${t.msg ? ': ' + t.msg : ''}`).join('\n');
+        res.append(...testList(r));
         const first = ok && !s.passed; change(m, () => { s.tries++; if (ok) { s.passed ||= Date.now(); s.good = s.code; } }); paint();
-        if (first) { res.append(el('div', { className: 'note read' }, el('h3', { textContent: 'It works' }), mdn(d.after))); if (done(m, 'build') && !m.live) res.append(onward(m, 'build')); }
+        if (first) { res.append(el('div', { className: 'note read' }, el('h3', { textContent: 'It works' }), mdn(d.after), el('p', { className: 'small', textContent: 'In a week it comes back in Review, for you to write again from the bare outline.' }))); if (done(m, 'build') && !m.live) res.append(onward(m, 'build')); }
       } catch (e) { status.textContent = e.message; } run.disabled = false;
     }, 'go');
     paint();
-    box.append(el('div', { className: 'q' }, el('h3', { textContent: d.title }), mdn(d.brief), area, el('div', { className: 'row', style: 'margin-top:12px' }, run, hintBtn, tutorBtn, refBtn, btn('Start over', () => { if (reset.armed) { set(d.starter); keep(); reset.armed = false; reset.textContent = 'Start over'; } else { reset.armed = true; reset.textContent = 'Discard my code?'; } }, 'plain')), status, hintBox, help, res, ref));
+    box.append(el('div', { className: 'q' }, el('h3', { textContent: d.title }), mdn(d.brief), node, el('div', { className: 'row', style: 'margin-top:12px' }, run, hintBtn, tutorBtn, refBtn, btn('Start over', () => { if (reset.armed) { set(d.starter); reset.armed = false; reset.textContent = 'Start over'; } else { reset.armed = true; reset.textContent = 'Discard my code?'; } }, 'plain')), status, hintBox, help, res, ref));
     const reset = box.lastChild.querySelector('button.plain');
   });
   if (m.live) box.append(liveBox(m));
@@ -462,28 +490,70 @@ function explore(m, box) {
 }
 
 /* ---------- review and notebook ---------- */
-const GAP = [0, 1, 3, 7, 16, 35, 80];
 function review() {
-  setHead(el('div', { className: 'crumb' }, el('h1', { textContent: 'Review' }), el('p', { textContent: 'Say the answer before you look. Cards come back just before you would forget them.' })));
+  setHead(el('div', { className: 'crumb' }, el('h1', { textContent: 'Review' }), el('p', { textContent: 'Answer first, then look. Things come back just before you would forget them, and what you got wrong comes back as a card of its own.' })));
   const box = el('div', { className: 'wrap stage' }); main.replaceChildren(box);
-  const q = dueCards();
-  if (!q.length) { const all = Object.values(S.cards).map(c => c.due).sort((a, b) => a - b)[0]; box.append(el('p', { className: 'lead', textContent: all ? `Nothing due. The next card is ready ${new Date(all).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}.` : 'No cards yet. They unlock as you finish questions in Discuss.' }), btn('Back to the kit', () => location.hash = 'home', 'go')); return; }
-  const { m, c, k, r } = q[0], back = el('div', { hidden: true }, el('div', { className: 'note read' }, mdn(c.a)));
-  const grade = d => () => { const b = d === 0 ? 0 : Math.min(GAP.length - 1, (r?.box || 0) + d); S.cards[k] = { box: b, due: Date.now() + (d === 0 ? 6e5 : GAP[Math.max(1, b)] * DAY), n: (r?.n || 0) + 1 }; save(); review(); };
-  const show = btn('Show the answer', () => { back.hidden = false; show.hidden = true; }, 'go');
-  box.append(el('p', { className: 'small dim', textContent: `${q.length} due. ${m.part}` }), el('h2', { html: inline(c.q), style: 'max-width:30em;margin-block:8px 18px' }), el('textarea', { id: 'recall', className: 'read', placeholder: 'Optional: write it out', ariaLabel: 'Your recall' }), el('p', { style: 'margin-top:12px' }, show), back);
-  back.append(el('div', { className: 'row', style: 'margin-top:16px' }, btn('Missed it', grade(0)), btn('Hard, but got it', grade(1)), btn('Knew it', grade(2))));
+  const q = dueCards(), cold = dueRebuilds();
+  if (cold.length) box.append(el('div', { className: 'note read', style: 'margin:0 0 30px' }, el('h3', { textContent: 'Cold rebuilds' }), el('p', { textContent: `You passed ${cold.length > 1 ? 'these' : 'this'} a while ago. Can you still write ${cold.length > 1 ? 'them' : 'it'}? One in a sitting is plenty.` }),
+    el('ul', {}, cold.slice(0, 3).map(b => el('li', {}, el('a', { href: `#rebuild-${b.m.id}-${b.i}`, textContent: b.d.title }), ` (${b.m.part})`))), cold.length > 3 && el('p', { className: 'small dim', textContent: `${cold.length - 3} more after these.` })));
+  if (!q.length) {
+    const next = [...allCards(), ...rebuilds()].map(c => c.due).filter(t => t > Date.now()).sort((a, b) => a - b)[0];
+    box.append(el('p', { className: 'lead', textContent: cold.length ? 'No cards due.' : next ? `Nothing due. The next one is ready ${dayName(next)}.` : 'No cards yet. They unlock as you finish questions in Discuss.' }), btn('Back to the kit', () => location.hash = 'home', 'go')); return;
+  }
+  const c = q[0], points = c.miss || [c.a], area = el('textarea', { id: 'recall', className: 'read', placeholder: 'From memory, in your own words. A few words can be enough.', ariaLabel: 'Your answer' }), msg = el('p', { className: 'small dim', role: 'status' }), after = el('div');
+  const grade = d => { const b = d === 0 ? 0 : Math.min(GAP.length - 1, (c.r?.box || 0) + d); S.cards[c.k] = { box: b, due: Date.now() + (d === 0 ? 6e5 : GAP[Math.max(1, b)] * DAY), n: (c.r?.n || 0) + 1, ...(c.miss && { src: c.at }) }; lastPart = c.m.id; save(); paintTop(); review(); $('#recall')?.focus(); };
+  const self = () => el('div', { className: 'row', style: 'margin-top:16px' }, btn('Missed it', () => grade(0)), btn('Hard, but got it', () => grade(1)), btn('Knew it', () => grade(2)));
+  const answer = () => el('div', { className: 'note read' }, el('h3', { textContent: c.miss ? 'What you left out last time' : 'The answer' }), c.miss ? el('ul', {}, c.miss.map(p => el('li', { html: inline(p) }))) : mdn(c.a));
+  const lock = () => { area.readOnly = true; acts.hidden = true; msg.textContent = ''; };
+  const check = async () => {
+    const t = area.value.trim(); if (t.length < 3) { msg.textContent = 'Write something first, even a guess. Or say that you do not remember.'; area.focus(); return; }
+    if (!sample) { lock(); after.replaceChildren(answer(), self()); return; }
+    go.disabled = skip.disabled = area.readOnly = true; msg.textContent = 'Reading your answer…';
+    try {
+      const v = PROMPTS.parse(await ask(PROMPTS.recall(C, c.m, c.ask, points), [{ r: 'me', t }])); if (!area.isConnected) return;
+      const d = { gap: 0, partial: 1, solid: 2 }[v.verdict]; lock();
+      if (d == null) { after.replaceChildren(mdn(v.clean), answer(), self()); return; }
+      const alt = btn('Grade it myself', () => alt.replaceWith(self()), 'plain'), next = btn('Next', () => grade(d), 'go');
+      after.replaceChildren(el('p', {}, el('span', { className: 'tag ' + v.verdict, textContent: { solid: 'You had it', partial: 'Partly', gap: 'Missed' }[v.verdict] })), mdn(v.clean), answer(), el('div', { className: 'row', style: 'margin-top:16px' }, next, alt)); next.focus();
+    } catch (e) { if (e?.code === 'not_granted') { sample = null; paintTop(); } go.disabled = skip.disabled = area.readOnly = false; msg.textContent = oops(e); }
+  };
+  const go = btn('Check my answer', check, 'go'), skip = btn('I do not remember', () => { lock(); after.replaceChildren(answer(), el('p', { style: 'margin-top:16px' }, btn('Next', () => grade(0), 'go'))); }), acts = el('div', { className: 'row', style: 'margin-top:12px' }, go, skip);
+  area.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !acts.hidden) check(); };
+  box.append(el('p', { className: 'small dim', textContent: `${q.length} due. ${c.m.part}${c.miss ? '. From your own mistakes' : ''}` }), c.miss ? el('div', { style: 'margin-block:8px 18px' }, mdn(c.ask, 'read lead'), el('p', { className: 'read', textContent: `Last time you left out ${c.miss.length} of ${c.of} points. Answer it again, in full.` })) : el('h2', { html: inline(c.ask), style: 'max-width:30em;margin-block:8px 18px' }), area, acts, msg, after);
 }
+
+function rebuild(m, i) {
+  const d = m.drill[i], s = S.m[m.id][drillKey(i)], due = rebuilds().find(b => b.s === s)?.due, open = due <= Date.now();
+  setHead(el('div', { className: 'crumb' }, el('p', { className: 'small', style: 'margin:0 0 6px', textContent: `Cold rebuild. Part ${M.indexOf(m) + 1}: ${m.part}` }), el('h1', { textContent: d.title }), el('p', { textContent: `You passed this on ${dayName(s.passed)}. Write it again, with no hints and no tutor.` })));
+  const box = el('div', { className: 'wrap stage' }), back = () => btn('Back to Review', () => location.hash = 'review', 'go'); main.replaceChildren(box);
+  if (!open) { box.append(el('p', { className: 'lead', textContent: due ? `Not yet. This one is ready ${dayName(due)}. The wait is what makes it work.` : 'You have rebuilt this one three times. It is yours.' }), back()); return; }
+  const k = s.cold ||= { box: 0, due, n: 0, log: [] }, status = el('p', { className: 'small dim', role: 'status' }), res = el('div'), end = el('div');
+  const { node, code } = editor(`rebuild-${m.id}-${i}`, k.code ?? d.starter, c => { k.code = c; save(m.id); }, () => run.click());
+  const finish = won => {
+    const mine = k.code; k.n++; (k.log ||= []).push(won ? 1 : 0); k.box = won ? k.box + 1 : 0; k.due = Date.now() + (won ? COLD[k.box] || 0 : 2) * DAY; k.at = Date.now(); delete k.code; save(m.id); paintTop(); row.hidden = true;
+    end.append(el('div', { className: 'note read' }, el('h3', { textContent: won ? 'Still yours' : 'Now you know' }), el('p', { textContent: won ? (k.box >= COLD.length ? 'Three rebuilds from memory. This one is retired.' : `It comes back ${dayName(k.due)}, after a longer gap.`) : `Read it, close it, and think about which step went missing. It comes back ${dayName(k.due)}.` })),
+      el('h3', { textContent: 'What you wrote the first time', style: 'margin-top:22px' }), el('pre', { textContent: (s.good || d.solution).trim() }), won && s.good && mine.trim() !== s.good.trim() && el('p', { className: 'read', textContent: 'Compare the two. What did you do differently, and which would you rather maintain?' }), el('details', { style: 'margin:14px 0' }, el('summary', { textContent: 'The reference' }), el('pre', { textContent: d.solution.trim() })), back());
+  };
+  const run = btn('Run tests', async () => {
+    k.code = code(); save(m.id); run.disabled = true; res.replaceChildren();
+    try { const r = await python({ kit: kitParts({ m, i }), code: k.code, tests: d.tests }, { status: t => status.textContent = t }); if (!run.isConnected || row.hidden) return; status.textContent = tally(r); res.append(...testList(r)); if (passes(r)) finish(true); }
+    catch (e) { status.textContent = e.message; } run.disabled = false;
+  }, 'go');
+  const quit = btn('I am stuck. Show my old code', () => { if (quit.armed) finish(false); else { quit.armed = true; quit.textContent = 'Give up this rebuild?'; } }, 'plain'), row = el('div', { className: 'row', style: 'margin-top:12px' }, run, quit);
+  box.append(mdn(d.brief), node, row, status, res, end);
+}
+const tried = () => M.flatMap(m => (m.drill || []).map((d, i) => [m, d, S.m[m.id]?.[drillKey(i)]?.cold])).filter(x => x[2]?.log?.length);
 function asMarkdown() {
-  const c = calibration(), w = weak();
-  return [`# ${C.title}: learner notebook`, `Course id: ${C.id}. ${M.filter(fitted).length} of ${M.length} parts fitted.`, c ? `Calibration: ${c.n} predictions, average confidence ${c.conf.toFixed(0)}%, right ${c.right.toFixed(0)}%, Brier ${c.brier.toFixed(2)}.` : '', '## Modules', ...M.map((m, i) => `${i + 1}. ${m.title}: ${CORE.filter(s => done(m, s)).join(', ') || 'not started'}`), '## Points missed', ...(w.length ? w.map(([m, p]) => `- (${m.title}) ${p}`) : ['- none recorded'])].filter(Boolean).join('\n');
+  const c = calibration(), w = weak(), cold = tried();
+  return [`# ${C.title}: learner notebook`, `Course id: ${C.id}. ${M.filter(fitted).length} of ${M.length} parts fitted.`, c ? `Calibration: ${c.n} predictions, average confidence ${c.conf.toFixed(0)}%, right ${c.right.toFixed(0)}%, Brier ${c.brier.toFixed(2)}.` : '', '## Modules', ...M.map((m, i) => `${i + 1}. ${m.title}: ${CORE.filter(s => done(m, s)).join(', ') || 'not started'}`), ...(cold.length ? ['## Cold rebuilds (written again from memory; the latest try counts)', ...cold.map(([m, d, k]) => `- (${m.title}) ${d.title}: ${k.log.at(-1) ? 'rebuilt' : 'gave up'}, ${k.log.filter(Boolean).length} of ${k.log.length} tries`)] : []), '## Points missed and not yet recalled', ...(w.length ? w.map(([m, p]) => `- (${m.title}) ${p}`) : ['- none recorded'])].filter(Boolean).join('\n');
 }
 function notebook() {
   setHead(el('div', { className: 'crumb' }, el('h1', { textContent: 'Notebook' }), el('p', { textContent: 'What the workbook knows about you: what you have finished, how well you judge your own certainty, and what you keep missing.' })));
-  const c = calibration(), w = weak(), box = el('div', { className: 'wrap stage' }), copy = btn('Copy notebook as Markdown', async () => { try { await navigator.clipboard.writeText(asMarkdown()); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copying is blocked here'; } });
+  const c = calibration(), w = weak(), cold = tried(), box = el('div', { className: 'wrap stage' }), copy = btn('Copy notebook as Markdown', async () => { try { await navigator.clipboard.writeText(asMarkdown()); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copying is blocked here'; } });
   box.append(el('h2', { textContent: 'Certainty' }), c ? el('div', { className: 'bars', style: 'margin-top:14px;max-width:640px' }, [['How sure you were', c.conf, 1], ['How often you were right', c.right, 3]].map(([k, v, t]) => el('div', {}, el('span', { textContent: k }), el('span', {}, el('u', { className: 't' + t, style: `width:${v}%` })), el('span', { textContent: Math.round(v) + '%' })))) : el('p', { className: 'dim', style: 'margin-top:10px', textContent: 'Make a prediction and this fills in.' }),
     c ? el('p', { className: 'read', textContent: c.conf - c.right > 12 ? 'You are surer than you should be. When a prediction feels obvious, look for the case that breaks it.' : c.right - c.conf > 12 ? 'You know more than you give yourself credit for.' : 'Your certainty matches your results.' }) : '',
-    el('h2', { textContent: 'Points to return to', style: 'margin-top:36px' }), w.length ? el('ul', { className: 'read', style: 'margin-top:12px' }, w.slice(0, 40).map(([m, p]) => el('li', {}, el('a', { href: `#${m.id}-discuss`, textContent: m.part }), ': ', el('span', { html: inline(p) })))) : el('p', { className: 'dim', style: 'margin-top:10px', textContent: 'Nothing here yet. Points you miss in Discuss and Defend collect here.' }),
+    el('h2', { textContent: 'Points to return to', style: 'margin-top:36px' }), w.length ? el('ul', { className: 'read', style: 'margin-top:12px' }, w.slice(0, 40).map(([m, p]) => el('li', {}, el('a', { href: `#${m.id}-discuss`, textContent: m.part }), ': ', el('span', { html: inline(p) })))) : el('p', { className: 'dim', style: 'margin-top:10px', textContent: 'Nothing here yet. Points you miss in Discuss and Defend collect here, and leave once you have recalled them twice, days apart.' }),
+    ...(cold.length ? [el('h2', { textContent: 'Still in your hands', style: 'margin-top:36px' }), el('ul', { className: 'goals read' }, cold.map(([m, d, k]) => el('li', { className: k.log.at(-1) ? 'y' : '', textContent: `${d.title}: ${k.log.at(-1) ? 'rebuilt from memory' : 'not from memory yet'}` })))] : []),
     el('h2', { textContent: 'Parts', style: 'margin-top:36px' }), el('div', { className: 'scroll' }, el('table', { style: 'margin-top:8px' }, el('tbody', {}, M.map((m, i) => el('tr', {}, el('td', { textContent: i + 1 }), el('td', {}, el('a', { href: `#${m.id}-predict`, textContent: m.title })), el('td', {}, pips(m))))))),
     el('p', { style: 'margin-top:24px' }, copy), el('p', { className: 'small dim read', textContent: 'Paste it to Claude to get coached on exactly these gaps.' }));
   main.replaceChildren(box);
@@ -491,8 +561,9 @@ function notebook() {
 
 /* ---------- routing ---------- */
 function route() {
-  const h = location.hash.slice(1), [id, stage] = h.split('-');
-  if (byId[id]) { view = { page: 'module', id, stage: STAGES.some(s => s[0] === stage) ? stage : 'predict' }; modulePage(byId[id], view.stage); }
+  const h = location.hash.slice(1), [id, stage, n] = h.split('-');
+  if (id === 'rebuild' && S.m[stage]?.[drillKey(n)]?.passed && byId[stage]?.drill[n]) { view = { page: 'review' }; rebuild(byId[stage], +n); }
+  else if (byId[id]) { view = { page: 'module', id, stage: STAGES.some(s => s[0] === stage) ? stage : 'predict' }; modulePage(byId[id], view.stage); }
   else if (h === 'review') { view = { page: 'review' }; review(); } else if (h === 'notebook') { view = { page: 'notebook' }; notebook(); }
   else { view = { page: 'home' }; home(); }
 }
@@ -500,5 +571,5 @@ addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
 addEventListener('pagehide', flush);
 document.title = C.title;
 route(); wake(); connect();
-window.workbook = { S, done, kitParts, python, C }; // for scripts and tests
+window.workbook = { S, done, kitParts, python, C, dueCards, dueRebuilds, asMarkdown, route }; // for scripts and tests
 }

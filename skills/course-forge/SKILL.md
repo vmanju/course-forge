@@ -79,7 +79,7 @@ Tell the person what you tested in the live page and what you could not.
 
 Teach in the chat from the same course files. Follow the rules in `assets/engine/prompts.js`; they are the tested ones. In short: name what is right or wrong in what they said, ask one question that moves them a step, never state the missing idea, and make the question smaller when they are stuck. Explain only after three honest attempts, and then have them use the idea on a new case.
 
-If they paste a notebook (Markdown that begins with "learner notebook"), start with the points they missed and their calibration. Someone who is confident and wrong needs a case that breaks their belief. Someone who is right and unsure needs to explain it out loud. If you can reach the workbook's database, their progress is described in `references/publishing.md`.
+If they paste a notebook (Markdown that begins with "learner notebook"), start with the points they missed, the drills they could not rebuild from memory, and their calibration. Someone who is confident and wrong needs a case that breaks their belief. Someone who is right and unsure needs to explain it out loud. If you can reach the workbook's database, their progress is described in `references/publishing.md`.
 
 Being asked to "just tell me" is part of teaching. Ask yourself whether they are learning or need to get something done. If it is a real deadline, help them, and say which idea to come back to.
 
@@ -89,7 +89,7 @@ Being asked to "just tell me" is part of teaching. Ask yourself whether they are
 node scripts/probe_tutor.mjs my-course
 ```
 
-Sends messages that beg, trick and bluff to the tutor prompt, and reports how often it gives the answer away. It also checks that strong answers are accepted and empty ones are not. Run it when you change `prompts.js` or teach a new kind of learner. It uses the person's Claude usage, about fifteen short calls for each question it samples, so keep the default size unless they ask for more.
+Sends messages that beg, trick and bluff to the tutor prompt, and reports how often it gives the answer away. It also checks that strong answers are accepted and empty ones are not. Run it when you change `prompts.js` or teach a new kind of learner. It uses the person's Claude usage, about twenty short calls for each question it samples, so keep the default size unless they ask for more.
 
 ## Files
 

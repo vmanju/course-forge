@@ -8,7 +8,8 @@
 | Build | Writes code that has to pass tests | Doing is the only honest check of "I get it" | They fix a failure from its message, without a hint |
 | Defend | Answers follow-up questions about a design | Transfer to a new situation, under pressure | They name a weakness before the examiner does |
 | Explore | Does something outside the page | The course is not the goal | They come back with a story |
-| Review | Recalls, days later | Memory needs spacing | Cards move to longer gaps |
+| Review | Writes the answer from memory, days later | Memory needs spacing, and recognising an answer is not recalling it | Cards move to longer gaps |
+| Cold rebuild | Writes a passed drill again from its bare outline, a week later | Passing once, while it is fresh, proves little | They pass without their old code |
 
 ## Predict
 
@@ -31,6 +32,16 @@ Order: from what they already believe, to where that breaks, to what follows for
 A small, truthful model with two to four controls and three goals. The goals carry the teaching: they send the learner to the interesting corners. One goal should produce a failure on purpose. Say in the debrief that it is a toy, if it is.
 
 `craft` (write something that has to get past a checker) and `sort` (judge real cases) suit topics where a simulation would be fake.
+
+## Review and cold rebuilds
+
+The engine makes these. A course only supplies the cards and drills.
+
+- **Course cards** unlock once a Discuss question in the module is closed. The learner writes first, then the tutor grades it. Without a tutor they compare and grade themselves.
+- **Mistake cards** come from the learner. When they close a question or an exam with points missing, the same question returns the next day and asks for what they left out. A point leaves the notebook once they have recalled it twice, days apart. So write `listen_for` and `rubric` points that make sense on their own: they become the back of a card.
+- **Cold rebuilds** return a passed drill after 7, 21 and 60 days, with no hints and no tutor. Giving up shows the old code and brings the drill back in 2 days.
+
+Parts are mixed on purpose. Choosing which idea applies is half the skill.
 
 ## Defend
 
