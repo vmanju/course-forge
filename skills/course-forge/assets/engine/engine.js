@@ -229,9 +229,22 @@ function paintTabs(m) {
 function modulePage(m, stage) {
   setHead(el('div', { className: 'crumb' }, el('p', { className: 'small', style: 'margin:0 0 6px', textContent: `Part ${M.indexOf(m) + 1}: ${m.part}. From ${m.from}` }), el('h1', { textContent: m.title }), el('p', { textContent: m.promise })));
   const body = el('div', { className: 'wrap stage' });
-  main.replaceChildren(el('div', { className: 'tabs' }, el('div', { className: 'wrap' })), body);
+  main.replaceChildren(el('div', { className: 'tabs' }, el('div', { className: 'wrap' })), guide(m, stage), body);
   paintTabs(m); $('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   ({ predict, discuss, lab, build, defend, explore })[stage](m, body);
+}
+// What to do in each stage, said once at the top of it.
+const GUIDE = {
+  predict: () => 'Guess before you are taught. Give your best guess, say how sure you are, then see the real answer. Do not look it up: a wrong guess is fine, and it helps the answer stick.',
+  discuss: () => sample ? 'Answer each question in your own words. The tutor pushes on your reasoning and will not hand you the answer. The idea unlocks after you have tried.' : 'Answer each question in your own words, then check yourself against what a strong answer contains. The idea unlocks after you have tried.',
+  lab: m => ({ explore: 'Change the settings until you have met every goal. Before you move something, say what you think will happen.', craft: 'Write something that gets past the checker, one round at a time. Its replies tell you what went wrong.', sort: 'Decide where each case belongs. A wrong choice gets you a hint, not the answer.' })[m.lab.type],
+  build: () => `Write real Python until the tests pass. Run them early, because a failed test tells you where to look. What you write becomes part of your ${C.thing}, and later modules can use it.`,
+  defend: () => sample ? 'A short oral exam. Take a position and give your reasons. The examiner presses on whatever is vaguest, then tells you what held.' : 'A short oral exam. Write the defence you would give out loud, then grade it against the rubric.',
+  explore: () => 'Optional. Try the idea on something real, or read where it came from. Nothing here is needed to fit the part.'
+};
+function guide(m, stage) {
+  const core = coreOf(m), i = core.indexOf(stage);
+  return el('p', { className: 'wrap guide' }, el('span', { className: 'read' }, i >= 0 && el('b', { textContent: `Stage ${i + 1} of ${core.length}. ` }), GUIDE[stage](m)));
 }
 const onward = (m, s) => { const T = stagesOf(m), n = T[T.findIndex(x => x[0] === s) + 1]; return el('p', { style: 'margin-top:26px' }, btn(`Next: ${n[1]}`, () => location.hash = `${m.id}-${n[0]}`, 'go')); };
 
@@ -286,7 +299,7 @@ const VERD = { solid: 'Solid', partial: 'Partly there', gap: 'Gap found' };
 
 function discuss(m, box) {
   const x = st(m.id); x.ladder ||= {};
-  box.append(el('h2', { textContent: 'Reason it out' }), el('p', { className: 'read dim', style: 'margin-top:10px', textContent: sample ? 'Answer in your own words. The tutor pushes on your reasoning and will not hand you the answer. The idea unlocks after you have tried.' : 'Answer in your own words, then check yourself against what a strong answer contains. The idea unlocks after you have tried.' }));
+  box.append(el('h2', { textContent: 'Reason it out' }));
   let open = m.ladder.findIndex((_, i) => !x.ladder[i]?.closed);
   m.ladder.forEach((q, i) => {
     const s = x.ladder[i] ||= {}, card = el('div', { className: 'q' }, el('h3', { html: inline(q.ask) }));
@@ -420,7 +433,7 @@ const passes = r => !r.error && r.tests.length > 0 && r.tests.every(t => t.ok);
 const testList = r => [r.error ? el('ul', { className: 'tests' }, el('li', { textContent: r.error })) : el('ul', { className: 'tests' }, r.tests.map(t => el('li', { className: t.ok ? 'y' : '' }, t.name, t.msg && el('small', { textContent: t.msg })))), r.stdout ? el('pre', { textContent: r.stdout }) : ''];
 const tally = r => r.error ? '' : `${r.tests.filter(t => t.ok).length} of ${r.tests.length} tests pass.`;
 function build(m, box) {
-  box.append(el('h2', { textContent: (m.drill || []).length > 1 ? 'Build the parts' : 'Build the part' }), el('p', { className: 'read dim', style: 'margin-top:10px', textContent: `Real Python, running in this page. What you write here becomes part of your ${C.thing} and later modules import it.` }));
+  box.append(el('h2', { textContent: (m.drill || []).length > 1 ? 'Build the parts' : 'Build the part' }));
   (m.drill || []).forEach((d, i) => {
     const s = st(m.id)[drillKey(i)] ||= { code: d.starter, tries: 0, hints: 0 }, status = el('p', { className: 'small dim', role: 'status' }), res = el('div'), help = el('div');
     let last = 'They have not run the tests yet.'; const keep = c => { s.code = c; save(m.id); }, { node, code, set } = editor(`code-${m.id}-${i}`, s.code, keep, () => run.click());
@@ -472,7 +485,7 @@ function defend(m, box) {
   box.append(el('h2', { textContent: 'Defend your design' }), el('div', { style: 'margin-top:12px' }, mdn(o.scene, 'read lead')), el('h3', { textContent: o.question, style: 'margin-top:14px;max-width:62ch' }));
   const slot = el('div'), end = () => { change(m, () => { s.at = Date.now(); s.verdict ||= 'gap'; s.hit ||= []; s.runs = (s.runs || 0) + 1; }); again(); };
   if (!over) {
-    box.append(el('p', { className: 'small dim', style: 'margin-top:10px', textContent: sample ? `You get ${TURNS} turns. The examiner presses on whatever is vaguest.` : 'Write the defence you would give out loud, then grade it against the rubric.' }));
+    if (sample) box.append(el('p', { className: 'small dim', style: 'margin-top:10px', textContent: `You get ${TURNS} turns.` }));
     talk(m, box, { state: s, id: 'oral-' + m.id, hint: 'Take a position and give your reasons, with numbers where you can.', system: () => PROMPTS.examiner(C, m, o, (s.log || []).filter(l => l.r === 'me').length >= TURNS), after: v => { if (!v) slot.replaceChildren(selfCheck(o.rubric, s, end)); else if ((s.log || []).filter(l => l.r === 'me').length >= TURNS) end(); } });
     if (!sample && mine) slot.append(selfCheck(o.rubric, s, end)); box.append(slot); return;
   }
